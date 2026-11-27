@@ -174,6 +174,12 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
         if (item.titleKey === "nav.transactions" && user && !user.is_manager && !user.transactions_access) {
             return false
         }
+        if (item.titleKey === "nav.legalEntities" && user && !user.is_manager && !user.legal_entities_access) {
+            return false
+        }
+        if (item.titleKey === "nav.accounting" && user && !user.is_manager && !user.accounting_access) {
+            return false
+        }
         if (item.titleKey === "nav.choices_management" && user && !user.is_manager) {
             return false
         }

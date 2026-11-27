@@ -60,8 +60,11 @@ def check_entity_dependencies(business, entity_type: str, entity_id: int, choice
 
         # A sold car is history too (a sale and its documents exist), even without linked rows
         sold_count = 1 if vehicle.status == 'sold' else 0
-        
-        total_deps = tx_count + ee_count + sold_count
+
+        # 27 Nov 2026: an issued e-invoice is kept for good, so the car can only be deactivated
+        einvoice_count = vehicle.e_invoices.count()
+
+        total_deps = tx_count + ee_count + sold_count + einvoice_count
         if total_deps == 0:
             can_hard_delete = True
             action = "delete"
@@ -76,6 +79,8 @@ def check_entity_dependencies(business, entity_type: str, entity_id: int, choice
                 dependency_details.append(f"{ee_count} Expense/Earning{'s' if ee_count != 1 else ''}")
             if sold_count:
                 dependency_details.append("Sold")
+            if einvoice_count:
+                dependency_details.append(f"{einvoice_count} E-invoice{'s' if einvoice_count != 1 else ''}")
             
             for tx in txs[:100]:
                 recent_items.append(f"TX #{tx.internal_id}: €{tx.amount}")

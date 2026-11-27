@@ -92,7 +92,7 @@ test.describe('Phase 1: Authentication, Registration, 2FA & Security Suite', () 
         expect(authReq.approval_url).toBeTruthy();
 
         // Trigger email verification link
-        const verifyRes = await fetch(authReq.approval_url);
+        const verifyRes = await fetch(authReq.approval_url, { method: "POST" });
         expect(verifyRes.ok).toBeTruthy();
 
         // Verify UI updates to verification complete / waiting for admin
@@ -111,7 +111,7 @@ test.describe('Phase 1: Authentication, Registration, 2FA & Security Suite', () 
 
         // Now user can log in
         await auth.gotoManagerLogin();
-        const userTab = page.locator('button:has(svg.lucide-user), button:has-text("Username"), button:has-text("Benutzername")').first();
+        const userTab = page.getByRole('button', { name: /^(Username|Benutzername)$/ });
         if (await userTab.isVisible()) {
             await userTab.click();
         }
@@ -124,12 +124,12 @@ test.describe('Phase 1: Authentication, Registration, 2FA & Security Suite', () 
 
         const loginAuthReq = await getLatestAuthRequest('manager_login');
         expect(loginAuthReq).toBeTruthy();
-        const loginApproveRes = await fetch(loginAuthReq.approval_url);
+        const loginApproveRes = await fetch(loginAuthReq.approval_url, { method: "POST" });
         expect(loginApproveRes.ok).toBeTruthy();
 
         // Polling auto-redirects to dashboard
-        await page.waitForURL(/.*\/dashboard/, { timeout: 15000 });
-        expect(page.url()).toContain('/dashboard');
+        await page.waitForURL(/.*\/(dashboard|vehicles)/, { timeout: 15000 });
+        expect(page.url()).toMatch(/\/(dashboard|vehicles)/);
     });
 
     test('Story 1.2: Manager login with 2FA email polling & case-insensitive email normalization', async ({ page }) => {
@@ -156,13 +156,13 @@ test.describe('Phase 1: Authentication, Registration, 2FA & Security Suite', () 
         expect(latestRequest.recipient_email?.toLowerCase()).toBe('aref2005@hotmail.com');
 
         // Approve in secondary context
-        const response = await fetch(latestRequest.approval_url);
+        const response = await fetch(latestRequest.approval_url, { method: "POST" });
         expect(response.ok).toBeTruthy();
 
         // Page detects approval and navigates to dealership dashboard
-        await page.waitForURL(/.*\/dashboard/, { timeout: 15000 });
+        await page.waitForURL(/.*\/(dashboard|vehicles)/, { timeout: 15000 });
         expect(page.url()).toContain('/haselhorst-automobile');
-        expect(page.url()).toContain('/dashboard');
+        expect(page.url()).toMatch(/\/(dashboard|vehicles)/);
 
         // Save session storageState for operational lifecycle tests
         const authDir = path.resolve('.auth');
@@ -190,7 +190,7 @@ test.describe('Phase 1: Authentication, Registration, 2FA & Security Suite', () 
         expect(resetReq.action_type).toBe('password_reset');
 
         // Approve reset link
-        const approveRes = await fetch(resetReq.approval_url);
+        const approveRes = await fetch(resetReq.approval_url, { method: "POST" });
         expect(approveRes.ok).toBeTruthy();
 
         // UI should transition to new password form
@@ -211,7 +211,7 @@ test.describe('Phase 1: Authentication, Registration, 2FA & Security Suite', () 
         await page.locator('button[type="submit"]').click();
         await page.waitForTimeout(500);
         const restoreReq = await getLatestAuthRequest('password_reset');
-        await fetch(restoreReq.approval_url);
+        await fetch(restoreReq.approval_url, { method: "POST" });
         await page.locator('#password').fill('password');
         await page.locator('#confirm-password, #confirmPassword').fill('password');
         await page.locator('button[type="submit"]').click();
@@ -245,7 +245,7 @@ test.describe('Phase 1: Authentication, Registration, 2FA & Security Suite', () 
         expect(pwChangeReq.action_type).toBe('password_change');
 
         // Approve in secondary context
-        const approveRes = await fetch(pwChangeReq.approval_url);
+        const approveRes = await fetch(pwChangeReq.approval_url, { method: "POST" });
         expect(approveRes.ok).toBeTruthy();
 
         // Assert success in UI
@@ -276,7 +276,7 @@ test.describe('Phase 1: Authentication, Registration, 2FA & Security Suite', () 
         expect(verifyReq.action_type).toBe('verify_email');
 
         // Approve backup email
-        const approveRes = await fetch(verifyReq.approval_url);
+        const approveRes = await fetch(verifyReq.approval_url, { method: "POST" });
         expect(approveRes.ok).toBeTruthy();
 
         // UI transitions to polling for new email
@@ -304,7 +304,7 @@ test.describe('Phase 1: Authentication, Registration, 2FA & Security Suite', () 
         // Step 1: Intercept and approve email_change_verify_old
         const oldReq = await getLatestAuthRequest('email_change_verify_old');
         expect(oldReq).toBeTruthy();
-        const oldRes = await fetch(oldReq.approval_url);
+        const oldRes = await fetch(oldReq.approval_url, { method: "POST" });
         expect(oldRes.ok).toBeTruthy();
 
         // UI transitions to waiting for new email
@@ -313,7 +313,7 @@ test.describe('Phase 1: Authentication, Registration, 2FA & Security Suite', () 
         // Step 2: Intercept and approve email_change_verify_new
         const newReq = await getLatestAuthRequest('email_change_verify_new');
         expect(newReq).toBeTruthy();
-        const newRes = await fetch(newReq.approval_url);
+        const newRes = await fetch(newReq.approval_url, { method: "POST" });
         expect(newRes.ok).toBeTruthy();
 
         // UI transitions to Email Updated!
@@ -347,14 +347,16 @@ test.describe('Phase 1: Authentication, Registration, 2FA & Security Suite', () 
         const managerContext = await browser.newContext();
         const managerPage = await managerContext.newPage();
         await managerPage.goto(empReq.approval_url);
+        // 27 Nov 2026: opening the link only shows a confirm button; the button approves
+        await managerPage.getByRole("button", { name: /Approve login/i }).click();
 
         // Assert manager sees approval confirmation
         await expect(managerPage.locator('text=/Approved|Genehmigt|Success/i').first()).toBeVisible({ timeout: 10000 });
 
         // Employee page detects approval automatically and redirects
-        await employeePage.waitForURL(/.*\/dashboard/, { timeout: 15000 });
+        await employeePage.waitForURL(/.*\/(dashboard|vehicles)/, { timeout: 15000 });
         expect(employeePage.url()).toContain('/haselhorst-automobile');
-        expect(employeePage.url()).toContain('/dashboard');
+        expect(employeePage.url()).toMatch(/\/(dashboard|vehicles)/);
 
         await employeeContext.close();
         await managerContext.close();

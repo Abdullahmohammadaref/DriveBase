@@ -102,3 +102,6 @@ graphify-out/
 graph.html
 graph.svg
 *-callflow.html
+
+# Addresses allowed to open /admin on the server (nginx/admin-allow/README.md)
+nginx/admin-allow/*.conf

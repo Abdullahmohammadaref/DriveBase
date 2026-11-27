@@ -11,6 +11,7 @@ from ninja.pagination import paginate, PageNumberPagination
 from django.db.models import Sum, Q, F
 from django.shortcuts import get_object_or_404
 from django.http import HttpRequest
+from django.utils import timezone
 
 from .models import (
     Vehicle, Branch, Make, VehicleModel, VehicleType, BodyType, 
@@ -541,7 +542,7 @@ def calculate_summary(queryset) -> dict:
 
         # Days on stock
         if vehicle.buy_date:
-            end_date = vehicle.sale_date if vehicle.sale_date else date.today()
+            end_date = vehicle.sale_date if vehicle.sale_date else timezone.localdate()
             days = (end_date - vehicle.buy_date).days
             if days >= 0:
                 total_days += days

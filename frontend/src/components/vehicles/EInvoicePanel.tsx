@@ -5,6 +5,7 @@ import { AlertTriangle, Ban, Download, Eye, FileCheck2, Loader2 } from "lucide-r
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { cn, formatCurrency, formatDate } from "@/lib/utils"
+import { useAuth } from "@/lib/auth"
 import {
     downloadEInvoice,
     openEInvoicePreview,
@@ -22,6 +23,9 @@ import type { EInvoice } from "@/types/einvoice"
  */
 export function EInvoicePanel({ vehicleInternalId }: { vehicleInternalId: number }) {
     const { t } = useTranslation()
+    const { user } = useAuth()
+    // Issuing and cancelling: the manager, or employees with "accounting access" (the server checks this too)
+    const canIssue = Boolean(user?.is_manager || user?.is_superuser || user?.accounting_access)
     const { data, isLoading } = useEInvoiceStatus(vehicleInternalId)
     const issue = useIssueEInvoice(vehicleInternalId)
     const cancel = useCancelEInvoice(vehicleInternalId)
@@ -76,6 +80,8 @@ export function EInvoicePanel({ vehicleInternalId }: { vehicleInternalId: number
     }
 
     const a = data.amounts
+    const openInvoice = data.e_invoices.find((doc) => doc.kind === "invoice" && !doc.cancelled_by_number)
+    const changed = data.changed_since_issue ?? []
 
     return (
         <div className="mt-3 rounded-md border border-gray-200 dark:border-border bg-gray-50/60 dark:bg-muted/20 p-2.5 space-y-2">
@@ -88,15 +94,36 @@ export function EInvoicePanel({ vehicleInternalId }: { vehicleInternalId: number
                         {previewBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Eye className="h-3.5 w-3.5" />}
                         {t("eInvoice.preview")}
                     </Button>
-                    <Button type="button" size="sm" className="h-7 text-xs gap-1" disabled={!data.can_issue} onClick={() => { setChecked(false); setConfirmOpen(true) }}>
-                        <FileCheck2 className="h-3.5 w-3.5" />
-                        {t("eInvoice.createFinal")}
-                    </Button>
+                    {canIssue && (
+                        <Button type="button" size="sm" className="h-7 text-xs gap-1" disabled={!data.can_issue} onClick={() => { setChecked(false); setConfirmOpen(true) }}>
+                            <FileCheck2 className="h-3.5 w-3.5" />
+                            {t("eInvoice.createFinal")}
+                        </Button>
+                    )}
                 </div>
             </div>
 
             {data.e_invoices.length === 0 && (
                 <p className="text-[11px] text-muted-foreground">{t("eInvoice.onlyCompanies")}</p>
+            )}
+
+            {!canIssue && (
+                <p className="text-[11px] text-muted-foreground">{t("eInvoice.managerOnly")}</p>
+            )}
+
+            {openInvoice && changed.length > 0 && (
+                <div className="space-y-0.5 rounded border border-red-300 bg-red-50 dark:bg-red-900/20 p-1.5">
+                    {changed.includes("amounts") && (
+                        <p className="flex items-center gap-1.5 text-[11px] font-medium text-red-700">
+                            <AlertTriangle className="h-3 w-3 shrink-0" />{t("eInvoice.changedAmounts", { number: openInvoice.number })}
+                        </p>
+                    )}
+                    {changed.includes("buyer") && (
+                        <p className="flex items-center gap-1.5 text-[11px] font-medium text-red-700">
+                            <AlertTriangle className="h-3 w-3 shrink-0" />{t("eInvoice.changedBuyer", { number: openInvoice.number })}
+                        </p>
+                    )}
+                </div>
             )}
 
             {draftProblems.length > 0 && (
@@ -129,7 +156,7 @@ export function EInvoicePanel({ vehicleInternalId }: { vehicleInternalId: number
                                     <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs gap-1" onClick={() => download(doc)}>
                                         <Download className="h-3.5 w-3.5" />{t("eInvoice.download")}
                                     </Button>
-                                    {!isCredit && !cancelled && (
+                                    {canIssue && !isCredit && !cancelled && (
                                         <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs gap-1 text-red-600 hover:text-red-700"
                                             onClick={() => { setCancelTarget(doc); setCancelChecked(false); setReason("") }}>
                                             <Ban className="h-3.5 w-3.5" />{t("eInvoice.cancel")}

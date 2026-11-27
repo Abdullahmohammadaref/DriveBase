@@ -51,7 +51,9 @@ export function EmployeeLoginPage() {
         } catch (err: any) {
             const rawDetail = err.response?.data?.detail || err.response?.data?.message
             let detail: string
-            if (typeof rawDetail === "string") {
+            if (err.response?.status === 429) {
+                detail = t("auth.tooManyAttempts")
+            } else if (typeof rawDetail === "string") {
                 detail = rawDetail
             } else if (Array.isArray(rawDetail)) {
                 detail = rawDetail.map((d: any) => (typeof d === "string" ? d : d.msg || JSON.stringify(d))).join(", ")

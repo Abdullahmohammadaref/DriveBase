@@ -17,6 +17,10 @@ export function useAppWarmup() {
     useEffect(() => {
         if (!user) return
 
+        // Only load what this user may open (employees need the matching access switch)
+        const canSeeTransactions = Boolean(user.is_manager || user.is_superuser || user.transactions_access)
+        const canSeeLegalEntities = Boolean(user.is_manager || user.is_superuser || user.legal_entities_access)
+
         const timers: ReturnType<typeof setTimeout>[] = []
 
         const mainTimer = setTimeout(() => {
@@ -41,7 +45,7 @@ export function useAppWarmup() {
             })
 
             // 3. Eagerly prefetch default legal entities
-            void queryClient.prefetchQuery({
+            if (canSeeLegalEntities) void queryClient.prefetchQuery({
                 queryKey: ["legal-entities", {}],
                 queryFn: async () => {
                     const res = await api.get("/legal-entities")
@@ -83,6 +87,7 @@ export function useAppWarmup() {
                 .catch(() => {})
 
             // 5. Eagerly prefetch transaction choices and default list + deep details
+            if (!canSeeTransactions) return
             void queryClient.prefetchQuery({
                 queryKey: transactionKeys.choices(),
                 queryFn: async () => {

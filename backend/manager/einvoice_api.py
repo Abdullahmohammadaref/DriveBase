@@ -16,6 +16,7 @@ from ninja.security import django_auth
 from . import einvoice as service
 from .models import EInvoice, Vehicle
 from .schemas import ErrorResponse
+from .permissions import require_accounting_access
 from .transaction_api import log_activity
 
 router = Router(auth=django_auth, tags=["E-Invoices"])
@@ -52,6 +53,8 @@ class EInvoiceStatusOut(Schema):
     can_issue: bool
     buyer_name: Optional[str] = None
     amounts: Optional[AmountsOut] = None
+    # What changed on the car after its open e-invoice was issued: "amounts", "buyer"
+    changed_since_issue: List[str] = []
 
 
 class ProblemResponse(Schema):
@@ -103,13 +106,31 @@ def _status(vehicle):
         amounts = {"tax_category": a.category, "vat_rate": a.rate, "net_amount": a.net,
                    "vat_amount": a.vat, "gross_amount": a.gross}
     docs = vehicle.e_invoices.select_related('cancels', 'created_by').order_by('created_at')
+    buyer_name = vehicle.buyer.name if vehicle.buyer else None
     return {
         "e_invoices": [_out(e) for e in docs],
         "problems": problems,
         "can_issue": not problems,
-        "buyer_name": vehicle.buyer.name if vehicle.buyer else None,
+        "buyer_name": buyer_name,
         "amounts": amounts,
+        "changed_since_issue": _changed_since_issue(vehicle, amounts, buyer_name),
     }
+
+
+def _changed_since_issue(vehicle, amounts, buyer_name):
+    """27 Nov 2026: the car and its open (not cancelled) e-invoice no longer agree."""
+    issued = service.active_invoice(vehicle)
+    if not issued:
+        return []
+    changed = []
+    if (not amounts or amounts["tax_category"] != issued.tax_category
+            or amounts["gross_amount"] != issued.gross_amount
+            or amounts["net_amount"] != issued.net_amount
+            or amounts["vat_amount"] != issued.vat_amount):
+        changed.append("amounts")
+    if (buyer_name or "") != issued.buyer_name:
+        changed.append("buyer")
+    return changed
 
 
 def _pdf_response(content, filename, inline=True):
@@ -138,6 +159,7 @@ def e_invoice_preview(request, internal_id: int):
 @router.post("/vehicles/{internal_id}/e-invoices", response={201: EInvoiceStatusOut, 400: ProblemResponse})
 def issue_e_invoice(request, internal_id: int, payload: IssueIn):
     """Issues and stores the e-invoice for good. Needs confirmed=true."""
+    require_accounting_access(request)
     vehicle = _vehicle(request, internal_id)
     if not payload.confirmed:
         return 400, {"detail": "confirmation required", "problems": ["not_confirmed"]}
@@ -164,6 +186,7 @@ def download_e_invoice(request, internal_id: int, number: str):
 @router.post("/vehicles/{internal_id}/e-invoices/{number}/cancel", response={201: EInvoiceStatusOut, 400: ProblemResponse})
 def cancel_e_invoice(request, internal_id: int, number: str, payload: CancelIn):
     """Cancels an issued e-invoice with a credit note. Needs confirmed=true."""
+    require_accounting_access(request)
     vehicle = _vehicle(request, internal_id)
     e = get_object_or_404(EInvoice, business=request.user.business, vehicle=vehicle, number=number)
     if not payload.confirmed:

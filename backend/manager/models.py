@@ -157,6 +157,8 @@ class User(AbstractUser):
     )
     transactions_access = models.BooleanField(_('transactions access'), default=False)
     legal_entities_access = models.BooleanField(_('legal entities access'), default=False)
+    # 27 Nov 2026: accounting pages, cash book, and issuing/cancelling e-invoices (manager always may)
+    accounting_access = models.BooleanField(_('accounting access'), default=False)
 
     backup_email = models.EmailField(_('backup email address'), blank=True, null=True)
     last_activity_viewed_at = models.DateTimeField(
@@ -687,7 +689,7 @@ class Vehicle(models.Model):
                 return (self.sale_date - self.buy_date).days
             # If not sold yet, calculate days from buy date to today
             else:
-                return (timezone.now().date() - self.buy_date).days
+                return (timezone.localdate() - self.buy_date).days
         return 0
 
     @property
@@ -737,9 +739,10 @@ class Vehicle(models.Model):
     )
 
     #__
+    # 27 Nov 2026: PROTECT, so deleting a branch (e.g. in the Django admin) can no longer delete its cars
     branch = models.ForeignKey(
         Branch,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name='branch_vehicles',
         blank=True, null=True,
         verbose_name=_('branch')

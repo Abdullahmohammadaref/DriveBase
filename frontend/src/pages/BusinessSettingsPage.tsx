@@ -24,6 +24,7 @@ interface Employee {
     is_active: boolean
     transactions_access: boolean
     legal_entities_access: boolean
+    accounting_access: boolean
 }
 
 interface BusinessData {
@@ -671,7 +672,7 @@ export default function BusinessSettingsPage() {
                                                 </button>
                                             </div>
                                         </td>
-                                        <td className="px-4 py-3">
+                                        <td className="px-4 py-3 space-y-1">
                                             <label className="flex items-center gap-2 cursor-pointer">
                                                 <input
                                                     type="checkbox"
@@ -680,6 +681,24 @@ export default function BusinessSettingsPage() {
                                                     className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
                                                 />
                                                 <span className="text-sm text-muted-foreground">{t("businessSettings.transactions", "Transactions")}</span>
+                                            </label>
+                                            <label className="flex items-center gap-2 cursor-pointer">
+                                                <input
+                                                    type="checkbox"
+                                                    defaultChecked={employee.legal_entities_access}
+                                                    onChange={(e) => handleEmployeeFieldChange(employee.id, "legal_entities_access", e.target.checked)}
+                                                    className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
+                                                />
+                                                <span className="text-sm text-muted-foreground">{t("businessSettings.peopleCompaniesAccess")}</span>
+                                            </label>
+                                            <label className="flex items-center gap-2 cursor-pointer">
+                                                <input
+                                                    type="checkbox"
+                                                    defaultChecked={employee.accounting_access}
+                                                    onChange={(e) => handleEmployeeFieldChange(employee.id, "accounting_access", e.target.checked)}
+                                                    className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
+                                                />
+                                                <span className="text-sm text-muted-foreground">{t("businessSettings.accountingAccess")}</span>
                                             </label>
                                         </td>
                                         <td className="px-4 py-3">

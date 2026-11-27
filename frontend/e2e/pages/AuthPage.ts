@@ -68,11 +68,11 @@ export class AuthPage {
         expect(latestRequest.approval_url).toBeTruthy();
 
         // Complete approval in parallel/secondary request context
-        const response = await fetch(latestRequest.approval_url);
+        const response = await fetch(latestRequest.approval_url, { method: "POST" });
         expect(response.ok).toBeTruthy();
 
         // Polling UI should automatically detect approval and redirect to dashboard
-        await this.page.waitForURL(/.*\/dashboard/, { timeout: 15000 });
+        await this.page.waitForURL(/.*\/(dashboard|vehicles)/, { timeout: 15000 });
     }
 
     /**

@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useParams, Link } from "react-router-dom"
 import { useTranslation } from "react-i18next"
 import { CheckCircle, XCircle, Loader2, ArrowLeft, Key, Mail, User } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import axios from "axios"
 
-type ApprovalStatus = "loading" | "success" | "error"
+type ApprovalStatus = "confirm" | "loading" | "success" | "error"
 
 interface ApprovalData {
     success: boolean
@@ -30,56 +30,58 @@ export function ApprovalPage() {
     const { t } = useTranslation()
     const { token } = useParams<{ token: string }>()
 
-    const [status, setStatus] = useState<ApprovalStatus>("loading")
-    const [data, setData] = useState<ApprovalData | null>(null)
+    // 27 Nov 2026: opening the link no longer approves (mail scanners open links by themselves);
+    // the user has to click "Confirm", which sends a POST
+    const [status, setStatus] = useState<ApprovalStatus>(token ? "confirm" : "error")
+    const [data, setData] = useState<ApprovalData | null>(
+        token ? null : { success: false, message: "Invalid link", status: "error" }
+    )
 
-    useEffect(() => {
-        if (!token) {
-            setStatus("error")
-            setData({ success: false, message: "Invalid link", status: "error" })
-            return
-        }
+    const approveRequest = async () => {
+        setStatus("loading")
+        try {
+            // CRITICAL: Use plain axios WITHOUT credentials
+            // This ensures we don't send any session cookies - just like a curl request
+            // The /approve endpoint only updates the DB, it doesn't need authentication
+            const response = await axios.post(`/api/auth/approve/${token}`, null, {
+                withCredentials: false,  // No cookies = no session hijack
+            })
 
-        const approveRequest = async () => {
-            try {
-                // CRITICAL: Use plain axios WITHOUT credentials
-                // This ensures we don't send any session cookies - just like a curl request
-                // The /approve endpoint only updates the DB, it doesn't need authentication
-                const response = await axios.get(`/api/auth/approve/${token}`, {
-                    withCredentials: false,  // No cookies = no session hijack
-                })
-
-                // The response is HTML now, but we can parse if it was a success
-                // Check if HTML contains success indicator
-                if (typeof response.data === 'string' && response.data.includes('✓')) {
-                    setStatus("success")
-                    setData({
-                        success: true,
-                        message: "Approved!",
-                        status: "approved",
-                        action_type: "manager_login" // We don't have this from HTML, but UI will handle it
-                    })
-                } else if (response.data.success !== undefined) {
-                    // Old JSON response format (fallback)
-                    setData(response.data)
-                    setStatus(response.data.success ? "success" : "error")
-                } else {
-                    // Assume success if we got 200
-                    setStatus("success")
-                    setData({ success: true, message: "Approved!", status: "approved" })
-                }
-            } catch (err: any) {
+            // The answer is the HTML result page; its <body data-status="..."> says what happened
+            const html = typeof response.data === "string" ? response.data : ""
+            if (html.includes('data-status="success"')) {
+                setStatus("success")
+                setData({ success: true, message: "Approved!", status: "approved" })
+            } else {
                 setStatus("error")
                 setData({
                     success: false,
-                    message: err.response?.data?.message || "Failed to process request",
-                    status: "error"
+                    message: t("auth.approval.linkInvalid"),
+                    status: "error",
                 })
             }
+        } catch {
+            setStatus("error")
+            setData({ success: false, message: "Failed to process request", status: "error" })
         }
+    }
 
-        approveRequest()
-    }, [token])
+    if (status === "confirm") {
+        return (
+            <div className="bg-white dark:bg-card border border-gray-200 dark:border-border rounded-xl shadow-sm max-w-md w-full p-8 mx-auto space-y-5 text-center">
+                <div className="flex h-16 w-16 items-center justify-center rounded-full bg-blue-50 dark:bg-blue-900/30 mx-auto">
+                    <Key className="h-8 w-8 text-blue-600 dark:text-blue-400" />
+                </div>
+                <div>
+                    <h1 className="text-xl font-bold text-gray-900 dark:text-foreground">{t("auth.approval.confirmTitle")}</h1>
+                    <p className="mt-1 text-xs text-gray-500 dark:text-muted-foreground">{t("auth.approval.confirmNotice")}</p>
+                </div>
+                <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs h-8" onClick={approveRequest}>
+                    {t("auth.approval.confirmButton")}
+                </Button>
+            </div>
+        )
+    }
 
     if (status === "loading") {
         return (

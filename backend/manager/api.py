@@ -57,6 +57,7 @@ from .services.mobile_de_service import (
     resolve_fuel, resolve_category, resolve_color, resolve_doors
 )
 from .delete_helpers import check_entity_dependencies, execute_cascade_delete, execute_unlink_and_delete, CHOICE_MODEL_MAP
+from .permissions import require_legal_entities_access, can_see_transactions, visible_activity_logs
 from .image_processing import process_vehicle_image
 
 # Create router with session authentication
@@ -333,9 +334,16 @@ def serialize_vehicle_detail(vehicle: Vehicle) -> dict:
     return data
 
 
-def build_vehicle_detail_response(business: Business, vehicle: Vehicle) -> dict:
+def build_vehicle_detail_response(business: Business, vehicle: Vehicle, user=None) -> dict:
     """Serialize a vehicle and include prev/next navigation metadata."""
     detail = serialize_vehicle_detail(vehicle)
+
+    # 27 Nov 2026: employees without transactions access get no bank rows or bank totals for the car
+    if user is not None and not can_see_transactions(user):
+        detail["transactions"] = []
+        detail["total_revenue"] = 0
+        detail["total_expenses"] = 0
+        detail["net_profit"] = 0
 
     all_vehicles = Vehicle.objects.filter(business=business).exclude(status='inactive').order_by('internal_id')
     prev_vehicle = all_vehicles.filter(internal_id__lt=vehicle.internal_id).order_by('-internal_id').first()
@@ -712,7 +720,7 @@ def get_vehicle(request, internal_id: int):
         internal_id=internal_id
     )
 
-    return build_vehicle_detail_response(business, vehicle)
+    return build_vehicle_detail_response(business, vehicle, request.user)
 
 
 @router.post("/vehicles", response={201: VehicleDetailOut, 400: ErrorResponse})
@@ -867,7 +875,7 @@ def create_vehicle(
     )
 
     vehicle = Vehicle.objects.select_related(*VEHICLE_DETAIL_RELATIONS).get(id=vehicle.id)
-    return 201, build_vehicle_detail_response(business, vehicle)
+    return 201, build_vehicle_detail_response(business, vehicle, request.user)
 
 
 # Fields a car always needs (the create form requires them) and the extra ones a sold car needs
@@ -1057,7 +1065,7 @@ def update_vehicle(
         entity_name=vehicle_name
     )
 
-    return build_vehicle_detail_response(business, vehicle)
+    return build_vehicle_detail_response(business, vehicle, request.user)
 
 
 @router.get("/delete-check", response={200: DeleteCheckResponse, 400: ErrorResponse, 404: ErrorResponse})
@@ -1212,7 +1220,7 @@ def change_vehicle_status(request, internal_id: int, status: str = Form(...)):
 
     if old_status == status:
         vehicle = Vehicle.objects.select_related(*VEHICLE_DETAIL_RELATIONS).get(id=vehicle.id)
-        return build_vehicle_detail_response(business, vehicle)
+        return build_vehicle_detail_response(business, vehicle, request.user)
 
     # Pipeline transition rules
     ALLOWED_TRANSITIONS = {
@@ -1258,7 +1266,7 @@ def change_vehicle_status(request, internal_id: int, status: str = Form(...)):
     
     vehicle = Vehicle.objects.select_related(*VEHICLE_DETAIL_RELATIONS).get(id=vehicle.id)
 
-    return build_vehicle_detail_response(business, vehicle)
+    return build_vehicle_detail_response(business, vehicle, request.user)
 
 
 @router.post("/vehicles/{internal_id}/image", response={200: VehicleDetailOut, 400: ErrorResponse, 404: ErrorResponse})
@@ -1296,7 +1304,7 @@ def upload_vehicle_image(request, internal_id: int, image: UploadedFile = File(.
         }
     )
 
-    return build_vehicle_detail_response(business, vehicle)
+    return build_vehicle_detail_response(business, vehicle, request.user)
 
 
 # =============================================================================
@@ -2916,10 +2924,23 @@ def update_choice(request, choice_type: str, choice_id: int, payload: ChoiceUpda
 # Legal Entity Endpoints
 # =============================================================================
 
+def _foreign_address_error(business, city_id, country_id):
+    """27 Nov 2026: a person or company may only use this dealer's own city and country choices."""
+    if city_id is not None and not City.objects.filter(business=business, id=city_id).exists():
+        return "Unknown city"
+    if country_id is not None and not Country.objects.filter(business=business, id=country_id).exists():
+        return "Unknown country"
+    return None
+
+
 @router.post("/legal-entities", response={201: LegalEntityOut, 400: ErrorResponse})
 def create_legal_entity(request, payload: LegalEntityCreate):
     """Create a new legal entity"""
     business = get_user_business(request)
+
+    address_error = _foreign_address_error(business, payload.address_city_id, payload.address_country_id)
+    if address_error:
+        return 400, {"detail": address_error}
     
     # Check for duplicate name
     if LegalEntity.objects.filter(business=business, name=payload.name).exists():
@@ -2973,6 +2994,7 @@ def list_legal_entities(request, filters: LegalEntityFilters = Query(...)):
     List legal entities with filtering, sorting, and pagination.
     Supports filtering by type (individual/company), status (active/inactive), and search.
     """
+    require_legal_entities_access(request)
     business = get_user_business(request)
     
     # Base queryset
@@ -3068,6 +3090,7 @@ def list_legal_entities(request, filters: LegalEntityFilters = Query(...)):
 @router.get("/legal-entities/{internal_id}", response={200: LegalEntityListOut, 404: ErrorResponse})
 def get_legal_entity(request, internal_id: int):
     """Get single legal entity details by internal ID"""
+    require_legal_entities_access(request)
     business = get_user_business(request)
     
     entity = get_object_or_404(LegalEntity.objects.select_related('address_city', 'address_country'), business=business, internal_id=internal_id)
@@ -3094,12 +3117,18 @@ def get_legal_entity(request, internal_id: int):
 @router.patch("/legal-entities/{internal_id}", response={200: LegalEntityListOut, 400: ErrorResponse, 404: ErrorResponse})
 def update_legal_entity(request, internal_id: int, payload: LegalEntityUpdate):
     """Update legal entity details. Only provided fields will be updated."""
+    require_legal_entities_access(request)
     business = get_user_business(request)
     
     entity = get_object_or_404(LegalEntity.objects.select_related('address_city', 'address_country'), business=business, internal_id=internal_id)
     
     # Get the payload as a dict, excluding None values
     update_data = payload.dict(exclude_unset=True, exclude_none=True)
+
+    address_error = _foreign_address_error(
+        business, update_data.get('address_city_id'), update_data.get('address_country_id'))
+    if address_error:
+        return 400, {"detail": address_error}
     
     # Validate: if changing to company type, tax ID is required
     new_type = update_data.get('type', entity.type)
@@ -3150,6 +3179,7 @@ def update_legal_entity(request, internal_id: int, payload: LegalEntityUpdate):
 @router.delete("/legal-entities/{internal_id}", response={200: SuccessResponse, 400: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse})
 def deactivate_legal_entity(request, internal_id: int, force_cascade: bool = False):
     """Conditionally delete a legal entity (hard delete if zero history, else soft-delete to inactive or cascade purge)"""
+    require_legal_entities_access(request)
     business = get_user_business(request)
     
     entity = get_object_or_404(LegalEntity, business=business, internal_id=internal_id)
@@ -3193,6 +3223,7 @@ def deactivate_legal_entity(request, internal_id: int, force_cascade: bool = Fal
 @router.post("/legal-entities/{internal_id}/activate", response={200: SuccessResponse, 400: ErrorResponse, 404: ErrorResponse})
 def activate_legal_entity(request, internal_id: int):
     """Reactivate an inactive legal entity"""
+    require_legal_entities_access(request)
     business = get_user_business(request)
     
     entity = get_object_or_404(LegalEntity, business=business, internal_id=internal_id)
@@ -3358,12 +3389,12 @@ def get_recent_activity_logs(request):
     
     print(f"[ActivityLog-API] Fetching recent logs for business: {business}")
     
-    logs = ActivityLog.objects.filter(business=business).select_related('user')[:5]
+    logs = visible_activity_logs(ActivityLog.objects.filter(business=business), request.user).select_related('user')[:5]
     
     print(f"[ActivityLog-API] Found {logs.count() if hasattr(logs, 'count') else len(list(logs))} logs")
     
     # Check total count in database
-    total_count = ActivityLog.objects.filter(business=business).count()
+    total_count = visible_activity_logs(ActivityLog.objects.filter(business=business), request.user).count()
     print(f"[ActivityLog-API] Total logs in database for this business: {total_count}")
     
     # Also check all logs regardless of business
@@ -3408,7 +3439,7 @@ def list_activity_logs(
     """
     business = get_user_business(request)
     
-    qs = ActivityLog.objects.filter(business=business).select_related('user')
+    qs = visible_activity_logs(ActivityLog.objects.filter(business=business), request.user).select_related('user')
     
     # Apply filters
     if action:
@@ -3468,7 +3499,7 @@ def list_activity_logs(
     """
     business = get_user_business(request)
     
-    qs = ActivityLog.objects.filter(business=business).select_related('user')
+    qs = visible_activity_logs(ActivityLog.objects.filter(business=business), request.user).select_related('user')
     
     # Apply filters
     if action:

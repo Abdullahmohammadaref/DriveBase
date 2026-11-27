@@ -51,6 +51,9 @@
         "reason": "Grund (optional)",
         "reasonPlaceholder": "z. B. falscher Preis",
         "cancelCheck": "Ich will die Rechnung {{number}} stornieren.",
+        "changedAmounts": "Preis oder Steuer wurden nach der E-Rechnung {{number}} geändert. Bitte stornieren und eine neue E-Rechnung erstellen.",
+        "changedBuyer": "Der Käufer wurde nach der E-Rechnung {{number}} geändert. Bitte stornieren und eine neue E-Rechnung erstellen.",
+        "managerOnly": "Nur der Manager oder Mitarbeiter mit Buchhaltungs-Berechtigung können E-Rechnungen erstellen oder stornieren.",
         "problems": {
             "not_sold": "Fahrzeug ist noch nicht verkauft",
             "no_buyer": "Kein Käufer eingetragen",
@@ -278,6 +281,7 @@
         "downloadDesktopApp": "Desktop-App herunterladen"
     },
     "auth": {
+        "tooManyAttempts": "Zu viele Versuche. Bitte warten Sie 15 Minuten und versuchen Sie es dann erneut.",
         "networkError": "Netzwerkverbindungsfehler. Server nicht erreichbar.",
         "unexpectedError": "Ein unerwarteter Fehler ist aufgetreten",
         "welcomeBack": "Willkommen zurück",
@@ -422,6 +426,10 @@
         "passwordResetVerified": "Passwort-Reset bestätigt!",
         "emailVerified": "E-Mail bestätigt!",
         "approval": {
+            "confirmTitle": "Anfrage bestätigen?",
+            "confirmButton": "Bestätigen",
+            "confirmNotice": "Nur fortfahren, wenn Sie das selbst angefordert haben. Ohne Klick passiert nichts.",
+            "linkInvalid": "Dieser Link ist ungültig, abgelaufen oder wurde schon benutzt.",
             "employeeDeviceApproved": "Das Gerät von {{username}} wird nun automatisch angemeldet.",
             "managerDeviceApproved": "Ihr anderes Gerät wird nun automatisch angemeldet.",
             "passwordResetApproved": "Sie können nun auf Ihrem ursprünglichen Gerät ein neues Passwort festlegen.",
@@ -1235,6 +1243,8 @@
         "topPerformers": "Top-Fahrzeuge (Ertrag)"
     },
     "businessSettings": {
+        "peopleCompaniesAccess": "Personen & Firmen",
+        "accountingAccess": "Buchhaltung & E-Rechnungen",
         "title": "Firmeneinstellungen",
         "subtitle": "Stammdaten, rechtliche Pflichtangaben und Standorte verwalten",
         "companyInformation": "Unternehmensdaten",

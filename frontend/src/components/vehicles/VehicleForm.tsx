@@ -12,6 +12,7 @@ import { FinancialMetricsStrip, KpiModal, type KpiItem } from "./FinancialMetric
 import { VehiclePipeline } from "./VehiclePipeline"
 import { VehicleExpensesEarningsCard } from "./VehicleExpensesEarningsCard"
 import { EInvoicePanel } from "./EInvoicePanel"
+import { eInvoiceKeys } from "@/hooks/useEInvoices"
 import { AutoSaveToast } from "@/components/AutoSaveIndicator"
 import { RecordNavigation } from "@/components/RecordNavigation"
 import { useTransactions } from "@/hooks/useTransactions"
@@ -992,6 +993,10 @@ export function VehicleForm({
         onSuccess: () => {
             setMutationError(null)
             queryClient.invalidateQueries({ queryKey: vehicleKeys.lists() })
+            // The e-invoice box warns when price or buyer no longer match an issued e-invoice
+            if (vehicle?.internal_id) {
+                queryClient.invalidateQueries({ queryKey: eInvoiceKeys.status(vehicle.internal_id) })
+            }
             invalidateKeyChoiceCaches()
         },
         onError: (error: unknown) => {

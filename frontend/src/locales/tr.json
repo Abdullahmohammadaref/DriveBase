@@ -48,6 +48,9 @@
         "reason": "Neden (isteğe bağlı)",
         "reasonPlaceholder": "ör. yanlış fiyat",
         "cancelCheck": "{{number}} numaralı faturayı iptal etmek istiyorum.",
+        "changedAmounts": "{{number}} numaralı e-faturadan sonra fiyat veya vergi değişti. Lütfen iptal edip yeni bir e-fatura oluşturun.",
+        "changedBuyer": "{{number}} numaralı e-faturadan sonra alıcı değişti. Lütfen iptal edip yeni bir e-fatura oluşturun.",
+        "managerOnly": "E-faturaları yalnızca yönetici veya muhasebe yetkisi olan çalışanlar oluşturabilir veya iptal edebilir.",
         "problems": {
             "not_sold": "Araç henüz satılmadı",
             "no_buyer": "Alıcı girilmedi",
@@ -146,6 +149,13 @@
         "downloadDesktopApp": "Masaüstü Uygulamasını İndir"
     },
     "auth": {
+        "tooManyAttempts": "Çok fazla deneme. Lütfen 15 dakika bekleyip tekrar deneyin.",
+        "approval": {
+            "confirmTitle": "Bu isteği onaylıyor musunuz?",
+            "confirmButton": "Onayla",
+            "confirmNotice": "Yalnızca bu isteği kendiniz yaptıysanız devam edin. Tıklamadan hiçbir şey olmaz.",
+            "linkInvalid": "Bu bağlantı geçersiz, süresi dolmuş veya zaten kullanılmış."
+        },
         "welcomeBack": "Tekrar Hoşgeldiniz",
         "signInToManage": "Devam etmek için giriş türünüzü seçin",
         "managerLogin": "Yönetici Girişi",
@@ -370,6 +380,8 @@
         "installing": "Yeniden başlatılıyor..."
     },
     "businessSettings": {
+        "peopleCompaniesAccess": "Kişiler ve firmalar",
+        "accountingAccess": "Muhasebe ve e-faturalar",
         "sovereigntyTitle": "Yerel Veri Egemenliği ve Çevrimdışı Yedekleme",
         "sovereigntySubtitle": "Doğrudan bilgisayarınızda standart bir SQLite veritabanı olarak depolanan bayi verilerinizin tam çevrimdışı kopyası.",
         "sqliteDatabase": "SQLite Veritabanı",

@@ -24,7 +24,7 @@ from .models import (
     User, Business, Branch, AuthActionRequest, LegalEntity, Vehicle, Transaction,
     Make, VehicleModel, VehicleType, BodyType, Color, FuelType, DamageType,
     DoorsChoice, TaxPercentage, PaymentMethod, Currency, Category, Subcategory, KeyNumber,
-    VehicleExpenseEarning, MobileDeSettings
+    VehicleExpenseEarning, MobileDeSettings, VehicleListingImage
 )
 from .schemas import MobileDeSettingsOut, MobileDeSettingsIn, MobileDeTestConnectionOut
 from .services.mobile_de_service import get_mobile_de_service
@@ -43,6 +43,7 @@ class EmployeeOut(Schema):
     is_active: bool
     transactions_access: bool
     legal_entities_access: bool
+    accounting_access: bool
 
 
 class EmployeeCreate(Schema):
@@ -50,6 +51,7 @@ class EmployeeCreate(Schema):
     password: str
     transactions_access: bool = False
     legal_entities_access: bool = False
+    accounting_access: bool = False
 
 
 class EmployeeUpdate(Schema):
@@ -58,6 +60,7 @@ class EmployeeUpdate(Schema):
     is_active: Optional[bool] = None
     transactions_access: Optional[bool] = None
     legal_entities_access: Optional[bool] = None
+    accounting_access: Optional[bool] = None
 
 
 class BranchOut(Schema):
@@ -181,6 +184,7 @@ def list_employees(request: HttpRequest):
             "is_active": emp.is_active,
             "transactions_access": emp.transactions_access,
             "legal_entities_access": emp.legal_entities_access,
+            "accounting_access": emp.accounting_access,
         }
         for emp in employees
     ]
@@ -205,6 +209,7 @@ def create_employee(request: HttpRequest, payload: EmployeeCreate):
         is_manager=False,
         transactions_access=payload.transactions_access,
         legal_entities_access=payload.legal_entities_access,
+        accounting_access=payload.accounting_access,
     )
     
     return {
@@ -213,6 +218,7 @@ def create_employee(request: HttpRequest, payload: EmployeeCreate):
         "is_active": employee.is_active,
         "transactions_access": employee.transactions_access,
         "legal_entities_access": employee.legal_entities_access,
+        "accounting_access": employee.accounting_access,
     }
 
 
@@ -247,6 +253,8 @@ def update_employee(request: HttpRequest, user_id: int, payload: EmployeeUpdate)
     
     if payload.legal_entities_access is not None:
         employee.legal_entities_access = payload.legal_entities_access
+    if payload.accounting_access is not None:
+        employee.accounting_access = payload.accounting_access
     
     employee.save()
     
@@ -256,6 +264,7 @@ def update_employee(request: HttpRequest, user_id: int, payload: EmployeeUpdate)
         "is_active": employee.is_active,
         "transactions_access": employee.transactions_access,
         "legal_entities_access": employee.legal_entities_access,
+        "accounting_access": employee.accounting_access,
     }
 
 

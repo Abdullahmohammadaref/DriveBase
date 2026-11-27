@@ -123,6 +123,13 @@ DATABASES = {
     }
 }
 
+# Caches. "ratelimit" holds the login attempt counts (manager/rate_limit.py, 27 Nov 2026);
+# settings_prod switches it to a file cache so all Gunicorn workers share the counts.
+CACHES = {
+    'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'},
+    'ratelimit': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'ratelimit'},
+}
+
 
 # Password validation
 # https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators

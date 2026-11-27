@@ -35,7 +35,7 @@ class UserAdmin(BaseUserAdmin):
     search_fields = ('username', 'email', 'first_name', 'last_name')
     fieldsets = BaseUserAdmin.fieldsets + (
         ('Business & Permissions', {
-            'fields': ('business', 'is_manager', 'transactions_access', 'legal_entities_access', 'backup_email', 'last_activity_viewed_at'),
+            'fields': ('business', 'is_manager', 'transactions_access', 'legal_entities_access', 'accounting_access', 'backup_email', 'last_activity_viewed_at'),
         }),
     )
 

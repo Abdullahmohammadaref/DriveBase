@@ -17,6 +17,8 @@ from typing import Optional
 
 from ninja.security import django_auth
 
+from .permissions import can_see_transactions
+
 dashboard_router = Router(auth=django_auth, tags=["Dashboard"])
 
 
@@ -172,7 +174,7 @@ def get_dashboard(request):
     )
 
     business = request.user.business
-    today = timezone.now().date()
+    today = timezone.localdate()  # German date, not the UTC date
 
     # ── Vehicle Queries ──
     vehicles_qs = Vehicle.objects.filter(business=business)
@@ -371,6 +373,10 @@ def get_dashboard(request):
     txn_expense_total = txn_qs.aggregate(
         total=Coalesce(Sum("amount"), Value(0), output_field=FloatField())
     )["total"]
+    # 27 Nov 2026: employees without transactions access see no bank totals
+    if not can_see_transactions(request.user):
+        total_transactions = 0
+        txn_expense_total = 0
 
     return DashboardResponseSchema(
         total_vehicles=total_vehicles,

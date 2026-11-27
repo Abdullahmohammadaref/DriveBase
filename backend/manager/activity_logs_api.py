@@ -11,6 +11,7 @@ from ninja.security import django_auth
 from typing import Optional
 
 from .models import ActivityLog, Business, User
+from .permissions import visible_activity_logs
 
 
 # Create router with session authentication
@@ -30,7 +31,7 @@ def get_users_for_filter(request):
     business = get_user_business(request)
     
     # Get all users that have activity logs for this business
-    user_ids = ActivityLog.objects.filter(business=business).values_list('user_id', flat=True).distinct()
+    user_ids = visible_activity_logs(ActivityLog.objects.filter(business=business), request.user).values_list('user_id', flat=True).distinct()
     has_system_logs = None in user_ids
     valid_user_ids = [uid for uid in user_ids if uid is not None]
     users = User.objects.filter(id__in=valid_user_ids, business=business)
@@ -57,9 +58,9 @@ def get_recent_activity_logs(request):
     
     print(f"[ActivityLog-API] Fetching recent logs for business: {business}")
     
-    logs = ActivityLog.objects.filter(business=business).select_related('user').order_by('-timestamp')[:5]
+    logs = visible_activity_logs(ActivityLog.objects.filter(business=business), request.user).select_related('user').order_by('-timestamp')[:5]
     
-    total_count = ActivityLog.objects.filter(business=business).count()
+    total_count = visible_activity_logs(ActivityLog.objects.filter(business=business), request.user).count()
     print(f"[ActivityLog-API] Total logs in database for this business: {total_count}")
     
     result_logs = list(logs)
@@ -103,7 +104,7 @@ def list_activity_logs(
     
     print(f"[ActivityLog-API] Listing logs for business: {business}")
     
-    qs = ActivityLog.objects.filter(business=business).select_related('user')
+    qs = visible_activity_logs(ActivityLog.objects.filter(business=business), request.user).select_related('user')
     
     # Apply filters
     if action:

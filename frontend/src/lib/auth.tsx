@@ -2,6 +2,14 @@ import { createContext, useContext, useEffect, ReactNode } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { useParams, useNavigate, useLocation } from "react-router-dom"
 import api, { ensureCsrfToken } from "./api"
+import i18n from "./i18n"
+
+/** Server error text for the auth forms; "too many attempts" (HTTP 429) is shown translated */
+function authErrorMessage(error: unknown, fallback: string): string {
+    const response = (error as { response?: { status?: number; data?: { detail?: unknown } } } | null)?.response
+    if (response?.status === 429) return i18n.t("auth.tooManyAttempts")
+    return typeof response?.data?.detail === "string" ? response.data.detail : fallback
+}
 
 // =============================================================================
 // Types
@@ -18,6 +26,8 @@ export interface User {
     business_logo?: string
     backup_email?: string
     transactions_access: boolean
+    legal_entities_access: boolean
+    accounting_access: boolean
 }
 
 export interface AuthState {
@@ -116,9 +126,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 message: response.data.message || "Login link sent! Check your email.",
                 request_id: response.data.request_id,
             }
-        } catch (error: any) {
+        } catch (error: unknown) {
             // Only 4xx/5xx responses are errors
-            const message = error.response?.data?.detail || "Login failed. Please try again."
+            const message = authErrorMessage(error, "Login failed. Please try again.")
             return { success: false, message }
         }
     }
@@ -138,8 +148,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 message: response.data.message || "If an account exists, a reset link has been sent.",
                 request_id: response.data.request_id,
             }
-        } catch (error: any) {
-            const message = error.response?.data?.detail || "Request failed. Please try again."
+        } catch (error: unknown) {
+            const message = authErrorMessage(error, "Request failed. Please try again.")
             return { success: false, message }
         }
     }
@@ -155,8 +165,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 message: response.data.message || "Verification email sent.",
                 request_id: response.data.request_id,
             }
-        } catch (error: any) {
-            const message = error.response?.data?.detail || "Request failed. Please try again."
+        } catch (error: unknown) {
+            const message = authErrorMessage(error, "Request failed. Please try again.")
             return { success: false, message }
         }
     }
@@ -191,8 +201,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 message: response.data.message || "Registration started!",
                 request_id: response.data.request_id,
             }
-        } catch (error: any) {
-            const message = error.response?.data?.detail || "Registration failed. Please try again."
+        } catch (error: unknown) {
+            const message = authErrorMessage(error, "Registration failed. Please try again.")
             return { success: false, message }
         }
     }

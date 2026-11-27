@@ -32,4 +32,6 @@ export interface EInvoiceStatus {
     can_issue: boolean
     buyer_name: string | null
     amounts: EInvoiceAmounts | null
+    /** what changed on the car after its open e-invoice was issued: "amounts", "buyer" */
+    changed_since_issue: string[]
 }

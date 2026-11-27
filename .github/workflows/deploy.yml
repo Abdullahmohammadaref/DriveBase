@@ -110,9 +110,27 @@ jobs:
             docker builder prune -f 2>/dev/null || true
             docker image prune -f 2>/dev/null || true
             
+            echo "=== Daily backup job ==="
+            # 27 Nov 2026: make sure the 3 am backup runs. Only added when no backup.sh line exists;
+            # existing lines (for example one that also uploads to Backblaze) are left exactly as they are.
+            mkdir -p /home/ubuntu/backups
+            chmod +x scripts/backup.sh
+            if crontab -l 2>/dev/null | grep -q "scripts/backup.sh"; then
+              echo "Backup job already installed:"
+            else
+              BACKUP_CRON="0 3 * * * bash /home/ubuntu/drivebase/scripts/backup.sh >> /home/ubuntu/backups/backup.log 2>&1"
+              ( crontab -l 2>/dev/null || true; echo "$BACKUP_CRON" ) | crontab -
+              echo "Backup job was missing and has been added:"
+            fi
+            crontab -l | grep "scripts/backup.sh"
+
+            echo "=== Copying the database before migrations ==="
+            # 27 Nov 2026: no migration without a checked copy; if the copy fails, the deploy stops here
+            bash scripts/backup.sh pre-deploy
+
             echo "=== Running migrations (isolated process) ==="
             docker compose run --rm --no-deps django python manage.py migrate --noinput --settings=drivebase.settings_prod
-            
+
             echo "=== Starting/Reloading Services ==="
             docker compose up -d --remove-orphans
             docker compose restart django

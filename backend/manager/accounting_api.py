@@ -14,6 +14,7 @@ from ninja.security import django_auth
 from . import accounting_reports as reports
 from .models import CashBookSettings, PaymentMethod
 from .schemas import ErrorResponse
+from .permissions import require_accounting_access
 from .transaction_api import log_activity
 
 router = Router(auth=django_auth, tags=["Accounting"])
@@ -56,6 +57,7 @@ def _period_name(date_from, date_to):
 @router.get("/vat-report", response={400: ErrorResponse})
 def vat_report(request, date_from: DateType, date_to: DateType, format: str = Query("pdf", pattern=FORMAT_PATTERN)):
     """VAT overview of the bank rows: net, VAT and gross per row and totals per tax rate."""
+    require_accounting_access(request)
     error = _check_period(date_from, date_to)
     if error:
         return 400, {"detail": error}
@@ -70,6 +72,7 @@ def vat_report(request, date_from: DateType, date_to: DateType, format: str = Qu
 @router.get("/sales-list", response={400: ErrorResponse})
 def sales_list(request, date_from: DateType, date_to: DateType, format: str = Query("pdf", pattern=FORMAT_PATTERN)):
     """Cars sold in the period with invoice number, buyer, net, VAT and gross."""
+    require_accounting_access(request)
     error = _check_period(date_from, date_to)
     if error:
         return 400, {"detail": error}
@@ -84,6 +87,7 @@ def sales_list(request, date_from: DateType, date_to: DateType, format: str = Qu
 @router.get("/stock-list")
 def stock_list(request, on_date: DateType, format: str = Query("pdf", pattern=FORMAT_PATTERN)):
     """Cars bought on or before the date and not yet sold on that date, at buy price."""
+    require_accounting_access(request)
     business = _business(request)
     data = reports.stock_list_data(business, on_date)
     name = f"Bestandsliste_{on_date.isoformat()}"
@@ -142,6 +146,7 @@ class CashBookSettingsIn(Schema):
 
 @router.get("/cash-book", response={200: CashBookOut, 400: ErrorResponse})
 def cash_book(request, date_from: DateType, date_to: DateType):
+    require_accounting_access(request)
     error = _check_period(date_from, date_to)
     if error:
         return 400, {"detail": error}
@@ -150,6 +155,7 @@ def cash_book(request, date_from: DateType, date_to: DateType):
 
 @router.get("/cash-book/export", response={400: ErrorResponse})
 def cash_book_export(request, date_from: DateType, date_to: DateType, format: str = Query("pdf", pattern=FORMAT_PATTERN)):
+    require_accounting_access(request)
     error = _check_period(date_from, date_to)
     if error:
         return 400, {"detail": error}
@@ -164,6 +170,7 @@ def cash_book_export(request, date_from: DateType, date_to: DateType, format: st
 @router.put("/cash-book/settings", response={200: CashBookOut, 400: ErrorResponse, 404: ErrorResponse})
 def update_cash_book_settings(request, payload: CashBookSettingsIn, date_from: DateType, date_to: DateType):
     """Save which payment method means cash and the start balance; returns the cash book for the period."""
+    require_accounting_access(request)
     error = _check_period(date_from, date_to)
     if error:
         return 400, {"detail": error}

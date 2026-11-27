@@ -420,12 +420,24 @@ def cash_book_csv(data):
 # CSV and PDF output
 # =============================================================================
 
+FORMULA_START = ('=', '+', '-', '@', '\t', '\r')
+CSV_NUMBER = re.compile(r'^[-+]?\d+(,\d+)?$')
+
+
+def csv_safe(value):
+    """27 Nov 2026: text starting with = + - @ would run as a formula in Excel (a bank text could do that).
+    Such text gets a leading apostrophe; plain numbers like -1234,56 stay numbers."""
+    if isinstance(value, str) and value.startswith(FORMULA_START) and not CSV_NUMBER.match(value):
+        return "'" + value
+    return value
+
+
 def to_csv(header, rows):
     """Semicolon CSV with a byte order mark, so German Excel opens it with the right columns and umlauts."""
     buffer = io.StringIO()
     writer = csv.writer(buffer, delimiter=';', quoting=csv.QUOTE_MINIMAL, lineterminator='\r\n')
     writer.writerow(header)
-    writer.writerows(rows)
+    writer.writerows([csv_safe(cell) for cell in row] for row in rows)
     return buffer.getvalue().encode('utf-8-sig')
 
 

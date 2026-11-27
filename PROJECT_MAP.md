@@ -29,9 +29,10 @@ drivebase/
 ├── .gitignore
 ├── Dockerfile               # Production Django container (Python 3.12-slim + Gunicorn)
 ├── docker-compose.yml       # Django + Nginx orchestration
-├── nginx/nginx.conf         # Reverse proxy, SSL, static/media serving, SPA fallback
+├── nginx/nginx.conf         # Reverse proxy, SSL, HSTS, login rate limit, /admin closed, static/media, SPA fallback
+├── nginx/admin-allow/       # Server-only allow files for /admin (README.md explains)
 ├── .github/workflows/deploy.yml  # CI/CD — auto-deploy to production on push to master
-├── scripts/backup.sh        # Daily SQLite + media backup with 7-day rotation
+├── scripts/backup.sh        # Daily + pre-deploy SQLite/media backup: 30 days, monthly copies kept, optional rclone copy
 ├── backend/                 # Django backend (Python)
 └── frontend/                # React SPA (TypeScript)
 ```
@@ -73,6 +74,8 @@ This is the **only Django app**. All models, APIs, and views live here.
 | `dashboard_api.py` | Aggregated dashboard KPIs, monthly trends, financial breakdown | `/api/dashboard/` |
 | `einvoice_api.py` | E-invoices for German company buyers: status, draft preview, issue, download, cancel; logic in `einvoice.py` (ZUGFeRD XML via drafthorse, stored in `EInvoice`) | `/api/vehicles/{id}/e-invoices` |
 | `accounting_api.py` | Exports for the tax adviser (VAT overview, sales list, stock list as PDF/CSV) and cash book overview; lists built in `accounting_reports.py` | `/api/accounting/` |
+| `permissions.py` | Who may see what: managers everything; employees need "transactions access" / "people & companies access" / "accounting access" (accounting pages, cash book, issuing/cancelling e-invoices) | (used by the API files) |
+| `rate_limit.py` | Login, password reset and registration attempt limits (cache "ratelimit") | (used by `auth_api.py`) |
 
 #### Schema / Validation Layer
 
@@ -330,7 +333,7 @@ This is the **only Django app**. All models, APIs, and views live here.
 
 | File | Purpose |
 |---|---|
-| `nginx/nginx.conf` | HTTP→HTTPS redirect, Let's Encrypt ACME, proxies `/api/`, `/admin/`, `/rosetta/` to Django, serves `/media/` and `/static/` directly, React SPA fallback for `/*` |
+| `nginx/nginx.conf` | HTTP→HTTPS redirect, Let's Encrypt ACME, HSTS, proxies `/api/` to Django (login endpoints rate-limited), `/admin/` and `/rosetta/` only for addresses in `nginx/admin-allow/*.conf`, serves `/media/` and `/static/` directly, React SPA fallback for `/*` |
 
 ### Production Settings
 
@@ -349,7 +352,7 @@ This is the **only Django app**. All models, APIs, and views live here.
 
 | File | Purpose |
 |---|---|
-| `scripts/backup.sh` | Daily cron — SQLite `.backup` + media tarball, 7-day retention, intended for `0 3 * * *` crontab |
+| `scripts/backup.sh` | Daily cron (installed by the deploy) and pre-deploy copy before migrations — checked SQLite copy + media tarball; daily DB 30 days, media 7 days, first copy of each month kept (DB for good), optional off-server copy via rclone (`/home/ubuntu/drivebase-backup.env`) |
 
 ---
 

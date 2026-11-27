@@ -30,6 +30,7 @@ from .transaction_schemas import (
 )
 from .schemas import ErrorResponse, SuccessResponse
 from .delete_helpers import check_entity_dependencies, execute_cascade_delete, execute_unlink_and_delete
+from .permissions import require_transactions_access
 
 # Create router with session authentication
 router = Router(auth=django_auth, tags=["Transactions"])
@@ -366,6 +367,7 @@ def get_next_transaction_id(request):
     Get the projected next internal ID for a new transaction.
     This is a projection based on MAX(internal_id) + 1.
     """
+    require_transactions_access(request)
     business = get_user_business(request)
     
     # Get the highest internal_id for this business
@@ -381,6 +383,7 @@ def get_transaction_choices(request, current_method_id: Optional[int] = None):
     Get all form dropdown options.
     Called once when the transaction form loads.
     """
+    require_transactions_access(request)
     business = get_user_business(request)
     t_filter = Q(transactions__business=business)
     
@@ -438,6 +441,7 @@ def get_subcategories(request, category_id: int):
     Get subcategories for a specific category by ID.
     Returns subcategories from the Subcategory model.
     """
+    require_transactions_access(request)
     business = get_user_business(request)
     t_filter = Q(transactions__business=business)
     
@@ -465,6 +469,7 @@ def create_category(request, name: str = Form(...)):
     Create a new transaction category.
     Validates uniqueness within the business (active records only).
     """
+    require_transactions_access(request)
     business = get_user_business(request)
     
     # Check if category already exists (active only)
@@ -487,6 +492,7 @@ def create_subcategory(request, name: str = Form(...), category_id: int = Form(.
     Create a new subcategory under a specific category.
     Validates uniqueness within the category (active records only).
     """
+    require_transactions_access(request)
     business = get_user_business(request)
     
     # Get the parent category
@@ -518,6 +524,7 @@ def create_method(request, name: str = Form(...)):
     Create a new payment method scoped to transactions.
     Validates uniqueness within the business (active records only).
     """
+    require_transactions_access(request)
     business = get_user_business(request)
     
     # Check if method already exists (active only)
@@ -549,6 +556,7 @@ def create_currency(request, name: str = Form(...), code: str = Form(...)):
     Create a new currency.
     Validates uniqueness by code within the business (active records only).
     """
+    require_transactions_access(request)
     business = get_user_business(request)
     
     # Check if currency already exists by code (active only)
@@ -572,6 +580,7 @@ def list_transactions(request, filters: TransactionFilters = Query(...)):
     List transactions with filtering, sorting, and pagination.
     Returns both paginated transactions and financial summary.
     """
+    require_transactions_access(request)
     business = get_user_business(request)
     
     # DEBUG: Log what we're querying
@@ -628,6 +637,7 @@ def export_transactions_pdf(request, filters: TransactionFilters = Query(...)):
     """
     Export filtered transactions as a PDF summary report.
     """
+    require_transactions_access(request)
     business = get_user_business(request)
     
     # Base queryset
@@ -692,6 +702,7 @@ def export_transactions_pdf(request, filters: TransactionFilters = Query(...)):
 @router.get("/{internal_id}", response={200: TransactionDetail, 404: ErrorResponse})
 def get_transaction(request, internal_id: int):
     """Get single transaction details by internal ID"""
+    require_transactions_access(request)
     business = get_user_business(request)
     
     tx = get_object_or_404(Transaction, business=business, internal_id=internal_id)
@@ -702,6 +713,7 @@ def get_transaction(request, internal_id: int):
 @router.post("/", response={201: TransactionDetail, 400: ErrorResponse})
 def create_transaction(request, payload: TransactionCreate):
     """Create a new transaction"""
+    require_transactions_access(request)
     business = get_user_business(request)
     
     # Resolve payment_method if payment_method_id or method is provided
@@ -757,6 +769,7 @@ def create_transaction(request, payload: TransactionCreate):
 @router.put("/{internal_id}", response={200: TransactionDetail, 404: ErrorResponse})
 def update_transaction(request, internal_id: int, payload: TransactionUpdate):
     """Update transaction details. Only provided fields will be updated."""
+    require_transactions_access(request)
     business = get_user_business(request)
     
     tx = get_object_or_404(Transaction, business=business, internal_id=internal_id)
@@ -831,6 +844,7 @@ def update_transaction(request, internal_id: int, payload: TransactionUpdate):
 @router.post("/{internal_id}/status", response={200: TransactionDetail, 400: ErrorResponse, 404: ErrorResponse})
 def update_transaction_status(request, internal_id: int, payload: TransactionStatusUpdate):
     """Explicitly change the status of a transaction (e.g. from footer buttons)"""
+    require_transactions_access(request)
     business = get_user_business(request)
     tx = get_object_or_404(Transaction, business=business, internal_id=internal_id)
     
@@ -884,6 +898,7 @@ def delete_transaction(request, internal_id: int, force_cascade: bool = False, u
     - unlink_delete: detaches from vehicle and permanently deletes transaction (vehicle preserved intact)
     - deactivate / default: soft deactivation to inactive (or hard delete if zero history)
     """
+    require_transactions_access(request)
     business = get_user_business(request)
     
     tx = get_object_or_404(Transaction, business=business, internal_id=internal_id)
@@ -956,6 +971,7 @@ def delete_transaction(request, internal_id: int, force_cascade: bool = False, u
 @router.post("/{internal_id}/activate", response={200: SuccessResponse, 404: ErrorResponse})
 def activate_transaction(request, internal_id: int):
     """Reactivate an inactive transaction"""
+    require_transactions_access(request)
     business = get_user_business(request)
     
     tx = get_object_or_404(Transaction, business=business, internal_id=internal_id)
@@ -980,6 +996,7 @@ def activate_transaction(request, internal_id: int):
 @router.get("/{internal_id}/pdf")
 def download_transaction_pdf(request, internal_id: int):
     """Download a single transaction as PDF"""
+    require_transactions_access(request)
     business = get_user_business(request)
     tx = get_object_or_404(Transaction, business=business, internal_id=internal_id)
 
@@ -1033,6 +1050,7 @@ def import_transactions_csv(
     - Betrag - Währung: Currency code (e.g., EUR, USD)
     - Verwendungszweckzeile 1: Description/purpose
     """
+    require_transactions_access(request)
     from django.db import transaction as db_transaction
     from django.db.models import Max
     

@@ -32,6 +32,7 @@ from typing import Optional
 
 from .tokens import account_activation_token
 from .models import AuthActionRequest
+from . import rate_limit
 
 User = get_user_model()
 logger = logging.getLogger(__name__)
@@ -105,6 +106,8 @@ class UserOut(Schema):
     business_logo: Optional[str] = None
     backup_email: Optional[str] = None
     transactions_access: bool = False
+    legal_entities_access: bool = False
+    accounting_access: bool = False
 
 
 class AuthStatusResponse(Schema):
@@ -121,10 +124,17 @@ class ErrorResponse(Schema):
 # =============================================================================
 
 def get_client_ip(request: HttpRequest) -> str:
-    """Get client IP address from request."""
+    """Get client IP address from request.
+
+    27 Nov 2026: nginx sets X-Real-IP to the real address and appends it to X-Forwarded-For. The first
+    X-Forwarded-For entry is whatever the client sent, so it must not be trusted for attempt limits.
+    """
+    real_ip = request.META.get('HTTP_X_REAL_IP')
+    if real_ip:
+        return real_ip.strip()
     x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
     if x_forwarded_for:
-        return x_forwarded_for.split(',')[0].strip()
+        return x_forwarded_for.split(',')[-1].strip()
     return request.META.get('REMOTE_ADDR', '')
 
 
@@ -303,30 +313,46 @@ def build_email_html(
 # Auth Endpoints
 # =============================================================================
 
-@auth_router.post("/auth/request-login", response={200: AuthResponse, 400: ErrorResponse})
+@auth_router.post("/auth/request-login", response={200: AuthResponse, 400: ErrorResponse, 429: ErrorResponse})
 @csrf_exempt
 def request_login(request: HttpRequest, payload: LoginRequestPayload):
     """
     Request login - handles both manager and employee flows.
-    
+
     Returns request_id for frontend polling.
     """
     password = payload.password
     login_type = payload.login_type
-    
+
+    # 27 Nov 2026: stop password guessing (per address and per account, 15 minutes)
+    ip = get_client_ip(request)
+    account = (payload.username or payload.email or '').strip().lower()
+    if (rate_limit.is_blocked('login-fail-ip', ip, rate_limit.LOGIN_FAILS_PER_IP)
+            or rate_limit.is_blocked('login-fail-account', account, rate_limit.LOGIN_FAILS_PER_ACCOUNT)):
+        return 429, {"detail": rate_limit.TOO_MANY}
+
     user, lookup_error = find_user_by_login_identifier(
         email=payload.email,
         username=payload.username,
     )
     if lookup_error:
+        rate_limit.count('login-fail-ip', ip)
+        rate_limit.count('login-fail-account', account)
         return 400, {"detail": lookup_error}
-    
+
     # Authenticate with password
     authenticated_user = authenticate(request, username=user.username, password=password)
-    
+
     if not authenticated_user:
+        rate_limit.count('login-fail-ip', ip)
+        rate_limit.count('login-fail-account', account)
         return 400, {"detail": "Invalid credentials"}
-    
+
+    rate_limit.clear('login-fail-account', account)
+    # Each correct password sends an email; limit those too
+    if rate_limit.is_blocked('login-email', authenticated_user.pk, rate_limit.LOGIN_EMAILS_PER_ACCOUNT):
+        return 429, {"detail": rate_limit.TOO_MANY}
+
     # Check user type matches login type
     if login_type == "manager" and not authenticated_user.is_manager:
         return 400, {"detail": "This account is not a manager account. Please use employee login."}
@@ -380,6 +406,7 @@ def request_login(request: HttpRequest, payload: LoginRequestPayload):
         email_subject = "Login Verification"
 
     try:
+        rate_limit.count('login-email', authenticated_user.pk)
         send_auth_email(recipient_email, email_subject, approval_url, email_html, ref_code=ref_code)
     except Exception:
         logger.exception(
@@ -396,16 +423,25 @@ def request_login(request: HttpRequest, payload: LoginRequestPayload):
     }
 
 
-@auth_router.post("/auth/request-password-reset", response={200: AuthResponse, 400: ErrorResponse})
+@auth_router.post("/auth/request-password-reset", response={200: AuthResponse, 400: ErrorResponse, 429: ErrorResponse})
 @csrf_exempt
 def request_password_reset(request: HttpRequest, payload: PasswordResetPayload):
     """
     Request password reset.
-    
+
     Returns request_id for frontend polling.
     """
     if not payload.email and not payload.username:
         return 400, {"detail": "Email or username is required"}
+
+    # 27 Nov 2026: each request can send an email; limit per address and per account
+    ip = get_client_ip(request)
+    account = (payload.username or payload.email or '').strip().lower()
+    if (rate_limit.is_blocked('reset-ip', ip, rate_limit.RESET_REQUESTS_PER_IP)
+            or rate_limit.is_blocked('reset-account', account, rate_limit.RESET_EMAILS_PER_ACCOUNT)):
+        return 429, {"detail": rate_limit.TOO_MANY}
+    rate_limit.count('reset-ip', ip)
+    rate_limit.count('reset-account', account)
 
     user, lookup_error = find_user_by_login_identifier(
         email=payload.email,
@@ -453,29 +489,40 @@ def request_password_reset(request: HttpRequest, payload: PasswordResetPayload):
     }
 
 
-@auth_router.post("/auth/request-email-change", response={200: AuthResponse, 400: ErrorResponse})
+@auth_router.post("/auth/request-email-change", response={200: AuthResponse, 400: ErrorResponse, 429: ErrorResponse})
 @csrf_exempt
 def request_email_change(request: HttpRequest, payload: EmailChangePayload):
     """
     Request email change.
-    
+
     Returns request_id for frontend polling.
     """
     username = payload.username.strip()
     password = payload.password
     backup_email = payload.backup_email.lower().strip()
     new_email = payload.new_email.lower().strip()
-    
+
+    # 27 Nov 2026: this checks a password too, so it shares the login attempt limits
+    ip = get_client_ip(request)
+    account = username.lower()
+    if (rate_limit.is_blocked('login-fail-ip', ip, rate_limit.LOGIN_FAILS_PER_IP)
+            or rate_limit.is_blocked('login-fail-account', account, rate_limit.LOGIN_FAILS_PER_ACCOUNT)):
+        return 429, {"detail": rate_limit.TOO_MANY}
+
     # Find and authenticate user
     try:
         user = User.objects.get(username=username)
     except User.DoesNotExist:
+        rate_limit.count('login-fail-ip', ip)
+        rate_limit.count('login-fail-account', account)
         return 400, {"detail": "Invalid credentials"}
-    
+
     authenticated_user = authenticate(request, username=user.username, password=password)
     if not authenticated_user:
+        rate_limit.count('login-fail-ip', ip)
+        rate_limit.count('login-fail-account', account)
         return 400, {"detail": "Invalid credentials"}
-    
+
     if not authenticated_user.is_manager:
         return 400, {"detail": "Email change is only available for manager accounts."}
     
@@ -630,13 +677,13 @@ def poll_status(request: HttpRequest, request_id: str):
         return 410, {"detail": "Request is no longer valid"}
 
 
-@auth_router.get("/auth/approve/{token}")
-def approve_request(request: HttpRequest, token: str):
+def _approve(request: HttpRequest, token: str):
     """
     DUMB ENDPOINT: Approve an auth request.
-    
+
     Called when user clicks the email link.
-    
+    27 Nov 2026: called by the confirm button (POST), no longer by opening the link (see approve_request_page).
+
     CRITICAL: This endpoint ONLY updates the database.
     It returns styled HTML via template - no JSON, no session, no login.
     The /poll-status endpoint is the ONLY place that logs users in.
@@ -1044,6 +1091,56 @@ def approve_request(request: HttpRequest, token: str):
     return HttpResponse(html, content_type="text/html")
 
 
+# What the confirm page says for each request type: (title, button). {username} is filled in.
+APPROVE_PAGE_TEXT = {
+    'manager_login': ("Complete login?", "Complete login"),
+    'employee_login': ("Approve login for {username}?", "Approve login"),
+    'password_reset': ("Reset your password?", "Continue"),
+    'password_change': ("Change your password?", "Continue"),
+    'verify_email': ("Confirm the email change?", "Confirm"),
+    'confirm_email': ("Confirm your new email?", "Confirm"),
+    'email_change_verify_old': ("Confirm the email change?", "Confirm"),
+    'email_change_verify_new': ("Confirm your new email?", "Confirm"),
+    'backup_email_verify_official': ("Confirm the backup email change?", "Confirm"),
+    'backup_email_verify_new': ("Confirm your new backup email?", "Confirm"),
+    'register_verify_email': ("Verify your email?", "Verify"),
+    'register_verify_backup': ("Verify your backup email?", "Verify"),
+    'admin_activate': ("Activate the account of {username}?", "Activate account"),
+}
+
+
+@auth_router.get("/auth/approve/{token}")
+def approve_request_page(request: HttpRequest, token: str):
+    """
+    The page the email link opens (27 Nov 2026, full app check item B1).
+
+    It only shows a confirm button. Mail programs and virus scanners open links by themselves, so opening
+    the link must not approve anything; the button sends a POST to the same address (approve_request).
+    Invalid, expired and already used links show the same pages as before.
+    """
+    from django.http import HttpResponse
+    from django.template.loader import render_to_string
+
+    auth_request = AuthActionRequest.objects.filter(approval_token=token).select_related('user').first()
+    if auth_request is None or auth_request.is_expired() or auth_request.status != 'pending':
+        return _approve(request, token)  # these cases only show a message, nothing is approved
+
+    title, button = APPROVE_PAGE_TEXT.get(auth_request.action_type, ("Confirm this request?", "Confirm"))
+    username = auth_request.user.username if auth_request.user else ""
+    html = render_to_string('auth/action_confirm.html', {
+        'title': title.format(username=username),
+        'button': button,
+        'action_type': auth_request.action_type,
+    })
+    return HttpResponse(html, content_type="text/html")
+
+
+@auth_router.post("/auth/approve/{token}")
+def approve_request(request: HttpRequest, token: str):
+    """The confirm button on the email link page: approves the request (27 Nov 2026)."""
+    return _approve(request, token)
+
+
 @auth_router.get("/auth/me", response={200: AuthStatusResponse})
 def get_current_user(request: HttpRequest):
     """Get current authenticated user info."""
@@ -1064,6 +1161,8 @@ def get_current_user(request: HttpRequest):
             "business_logo": user.business.logo.url if user.business and user.business.logo else None,
             "backup_email": user.backup_email or "",
             "transactions_access": user.transactions_access,
+            "legal_entities_access": user.legal_entities_access,
+            "accounting_access": user.accounting_access,
         }
     }
 
@@ -1148,17 +1247,23 @@ def check_username(request: HttpRequest, username: str):
     }
 
 
-@auth_router.post("/auth/register", response={200: AuthResponse, 400: ErrorResponse})
+@auth_router.post("/auth/register", response={200: AuthResponse, 400: ErrorResponse, 429: ErrorResponse})
 @csrf_exempt
 def register_manager(request: HttpRequest, payload: RegisterPayload):
     """
     Register a new manager account.
-    
+
     Creates user with is_active=False, sends email verifications,
     then notifies admin for activation.
     """
     from .models import Business
-    
+
+    # 27 Nov 2026: each registration sends emails; limit per address (per hour)
+    ip = get_client_ip(request)
+    if rate_limit.is_blocked('register-ip', ip, rate_limit.REGISTRATIONS_PER_IP):
+        return 429, {"detail": rate_limit.TOO_MANY}
+    rate_limit.count('register-ip', ip, window=60 * 60)
+
     username = payload.username.strip()
     email = payload.email.lower().strip()
     backup_email = payload.backup_email.lower().strip()

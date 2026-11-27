@@ -13,17 +13,15 @@ SECRET_KEY = os.environ['SECRET_KEY']  # Must be set — fail loudly if missing
 
 ALLOWED_HOSTS = os.getenv('ALLOWED_HOSTS', '').split(',')
 
-# Whitelist Tauri desktop origins and local development origins alongside production domain
+# Whitelist Tauri desktop origins alongside production domain.
+# 27 Nov 2026: the localhost development origins (5173, 8000, 3000) were removed: with cookies allowed, any
+# page or program on those ports on the dealer's PC could have used his login. To test a local frontend
+# against production, add its origin to CSRF_TRUSTED_ORIGINS and CORS_ALLOWED_ORIGINS in .env.production
+# for that time only.
 TAURI_ORIGINS = [
     'http://tauri.localhost',
     'https://tauri.localhost',
     'tauri://localhost',
-    'http://localhost:5173',
-    'http://127.0.0.1:5173',
-    'http://localhost:8000',
-    'http://127.0.0.1:8000',
-    'http://localhost:3000',
-    'http://127.0.0.1:3000',
 ]
 
 CSRF_TRUSTED_ORIGINS = os.getenv('CSRF_TRUSTED_ORIGINS', '').split(',')
@@ -38,6 +36,20 @@ SESSION_COOKIE_SAMESITE = 'None'
 # Session longevity settings (30 days) and rolling expiration so active sessions don't expire prematurely
 SESSION_COOKIE_AGE = 60 * 60 * 24 * 30  # 30 days
 SESSION_SAVE_EVERY_REQUEST = True
+
+# --- HSTS ---
+# nginx sends Strict-Transport-Security on every HTTPS answer (nginx/nginx.conf). Django only sees plain HTTP
+# from nginx, so its own HSTS setting would never be sent; the deploy check warning is silenced for that reason.
+SILENCED_SYSTEM_CHECKS = ['security.W004']
+
+# --- Login attempt counts shared by all Gunicorn workers (manager/rate_limit.py) ---
+CACHES = {
+    **CACHES,  # noqa: F405
+    'ratelimit': {
+        'BACKEND': 'django.core.cache.backends.filebased.FileBasedCache',
+        'LOCATION': '/tmp/drivebase-ratelimit',
+    },
+}
 
 # --- WhiteNoise for static files ---
 MIDDLEWARE = [

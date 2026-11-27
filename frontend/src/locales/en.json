@@ -51,6 +51,9 @@
         "reason": "Reason (optional)",
         "reasonPlaceholder": "e.g. wrong price",
         "cancelCheck": "I want to cancel invoice {{number}}.",
+        "changedAmounts": "Price or tax changed after e-invoice {{number}}. Cancel it and create a new e-invoice.",
+        "changedBuyer": "The buyer changed after e-invoice {{number}}. Cancel it and create a new e-invoice.",
+        "managerOnly": "Only the manager or employees with accounting access can create or cancel e-invoices.",
         "problems": {
             "not_sold": "The vehicle is not sold yet",
             "no_buyer": "No buyer entered",
@@ -278,6 +281,7 @@
         "downloadDesktopApp": "Download Desktop App"
     },
     "auth": {
+        "tooManyAttempts": "Too many attempts. Please wait 15 minutes and try again.",
         "networkError": "Network connection error. Unable to reach server.",
         "unexpectedError": "An unexpected error occurred",
         "welcomeBack": "Welcome Back",
@@ -422,6 +426,10 @@
         "passwordResetVerified": "Password Reset Verified!",
         "emailVerified": "Email Verified!",
         "approval": {
+            "confirmTitle": "Confirm this request?",
+            "confirmButton": "Confirm",
+            "confirmNotice": "Only continue if you requested this yourself. Nothing happens without the click.",
+            "linkInvalid": "This link is invalid, expired or already used.",
             "employeeDeviceApproved": "{{username}}'s device will now log in automatically.",
             "managerDeviceApproved": "Your other device will now log in automatically.",
             "passwordResetApproved": "You can now set a new password on your original device.",
@@ -1235,6 +1243,8 @@
         "topPerformers": "Top Performers"
     },
     "businessSettings": {
+        "peopleCompaniesAccess": "People & companies",
+        "accountingAccess": "Accounting & e-invoices",
         "title": "Business Settings",
         "subtitle": "Manage company master data, legal information, and branches",
         "companyInformation": "Company Information",

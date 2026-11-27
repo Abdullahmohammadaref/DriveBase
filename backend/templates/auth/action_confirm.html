@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>{{ title }} — DriveBase</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<!-- 27 Nov 2026: opening the email link shows this page; only the button approves (a POST to the same address). -->
+<body data-status="confirm" class="bg-slate-50 min-h-screen flex items-center justify-center p-4 antialiased text-slate-800">
+    <div class="bg-white border border-slate-200 rounded-2xl shadow-sm p-8 max-w-md w-full text-center">
+        <!-- Brand Header -->
+        <div class="mb-6 pb-4 border-b border-slate-100 flex items-center justify-center">
+            <span class="text-xl font-extrabold text-slate-900 tracking-tight">Drive<span class="text-blue-600">Base</span></span>
+        </div>
+
+        <div class="mx-auto w-16 h-16 bg-blue-50 border border-blue-200 rounded-full flex items-center justify-center mb-5 text-blue-600">
+            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>
+            </svg>
+        </div>
+
+        <h1 class="text-2xl font-bold text-slate-900 mb-2">{{ title }}</h1>
+        <p class="text-sm text-slate-600 leading-relaxed mb-6">Only continue if you started this yourself or expect it.</p>
+
+        <form method="post">
+            <button type="submit"
+                    class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm rounded-lg py-3 px-4 shadow-sm">
+                {{ button }}
+            </button>
+        </form>
+
+        <div class="mt-6 bg-slate-100/70 rounded-xl py-3 px-4 border border-slate-200/60">
+            <p class="text-xs font-medium text-slate-500">
+                If you did not request this, close this tab. Nothing happens without the button.
+            </p>
+        </div>
+    </div>
+</body>
+</html>
