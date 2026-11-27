@@ -32,6 +32,10 @@ class EInvoiceTests(BaseTestCase):
         b.address_street, b.address_street_number = "Hauptstraße", "1"
         b.address_postal_code, b.address_city = "10115", "Berlin"
         b.save()
+        # 27 Nov 2026 (dealer documents): the e-invoice PDF is the business's "is the invoice"
+        # document; business A gets the first dealer's setup, whose invoice calls the private code
+        from manager.documents.setup import setup_code_documents
+        setup_code_documents(b)
         self.login_manager_a()
         # legal_entity_a is a company in Berlin, Germany, with VAT ID DE123456789
         self.car = Vehicle.objects.create(

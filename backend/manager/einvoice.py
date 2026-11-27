@@ -86,6 +86,10 @@ def problems_for(vehicle):
         problems.append('seller_tax_id_missing')
     if not (business.address_street and business.address_postal_code and business.address_city):
         problems.append('seller_address_incomplete')
+    # 27 Nov 2026 (dealer documents): the PDF is the business's own document marked "is the invoice"
+    from .documents.service import invoice_template
+    if invoice_template(business) is None:
+        problems.append('no_invoice_document')
     if active_invoice(vehicle):
         problems.append('already_issued')
     return problems
@@ -219,15 +223,18 @@ def build_xml(vehicle, number, issue_date, amounts, kind='invoice', original=Non
 # =============================================================================
 
 def invoice_pdf(request, vehicle, number):
-    """The private Germany version of the invoice, as bytes, printing the given number."""
-    from .views import generate_receipt_verkaufvertrag_pdf
+    """The Germany version of the invoice, as bytes, printing the given number.
 
-    response = generate_receipt_verkaufvertrag_pdf(
-        request, vehicle.business.name, vehicle.internal_id, region='de', invoice_number=number,
-    )
-    if getattr(response, 'status_code', 500) != 200 or response.get('Content-Type') != 'application/pdf':
-        raise EInvoiceError(['pdf_failed'])
-    return response.content
+    27 Nov 2026 (dealer documents): made from the business's document marked "is the invoice".
+    For the first dealer that is the "code" document calling the private generator exactly as
+    before (region='de', invoice_number=number); a business without one gets 'no_invoice_document'.
+    """
+    from .documents.service import DocumentError, invoice_pdf as document_invoice_pdf
+
+    try:
+        return document_invoice_pdf(request, vehicle, number)
+    except DocumentError as exc:
+        raise EInvoiceError(['no_invoice_document' if exc.code == 'no_invoice_document' else 'pdf_failed']) from exc
 
 
 def cancellation_pdf(vehicle, number, issue_date, amounts, original, reason):

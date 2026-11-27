@@ -1,171 +1,400 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
-import { FileText, Globe, ArrowLeft, Receipt, ClipboardList, FileSignature, AlertCircle } from "lucide-react"
+import { useQueryClient } from "@tanstack/react-query"
+import {
+    FileText, Globe, ArrowLeft, Receipt, ClipboardList, FileSignature, AlertCircle, Loader2, History,
+} from "lucide-react"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import type { VehicleListItem } from "@/types/vehicle"
+import type {
+    DocumentButtonGroup, DocumentRegion, DocumentSide, DocumentVersion, VehicleDocument, VehicleDocumentsResponse,
+} from "@/types/documents"
 import { resolvePdfUrl, type PdfEntry } from "@/lib/desktop/pdfHandler"
 import { PdfPreviewModal } from "@/components/common/PdfPreviewModal"
- 
+import {
+    missingOf, needsVersionChoice, useVehicleDocuments, vehicleDocumentKeys, vehicleDocumentPdfPath,
+} from "@/hooks/useDocuments"
+
 interface ContractModalProps {
     open: boolean
     onOpenChange: (open: boolean) => void
     vehicle: VehicleListItem | null
 }
 
-type ModalStep = "choose-type" | "sale-region" | "sale-documents"
-type SaleRegion = "eu" | "non-eu"
+type ModalStep = "choose-type" | "region" | "buttons" | "version"
+
+// Same look as before for the first dealer's three sale buttons; more buttons repeat the styles
+const BUTTON_STYLES = [
+    { Icon: FileSignature, icon: "text-green-500", hover: "hover:border-green-500 hover:bg-green-50 dark:hover:bg-green-950" },
+    { Icon: Receipt, icon: "text-blue-500", hover: "hover:border-blue-500 hover:bg-blue-50 dark:hover:bg-blue-950" },
+    { Icon: ClipboardList, icon: "text-purple-500", hover: "hover:border-purple-500 hover:bg-purple-50 dark:hover:bg-purple-950" },
+]
+
+const REGION_STYLES: Record<DocumentRegion, { icon: string; hover: string }> = {
+    germany: { icon: "text-emerald-600", hover: "hover:border-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950" },
+    eu: { icon: "text-primary", hover: "hover:border-primary hover:bg-primary/5" },
+    outside_eu: { icon: "text-orange-500", hover: "hover:border-orange-500 hover:bg-orange-50 dark:hover:bg-orange-950" },
+}
+
+interface SideState {
+    canStart: boolean
+    noDocuments: boolean
+    unavailable: boolean
+    missing: string[]
+    opensDirectly: boolean
+}
+
+function sideState(data: VehicleDocumentsResponse | undefined): SideState | null {
+    if (!data) return null
+    const docs = data.documents
+    const canStart = docs.some((d) => d.can_generate) || (docs.length === 0 && data.needs_region)
+    return {
+        canStart,
+        noDocuments: docs.length === 0 && !data.needs_region,
+        unavailable: docs.length > 0 && docs.every((d) => !d.available),
+        missing: canStart ? [] : missingOf(docs.filter((d) => d.available)),
+        opensDirectly: !data.needs_region && data.buttons.length === 1,
+    }
+}
+
+function MissingBox({ keys }: { keys: string[] }) {
+    const { t } = useTranslation()
+    if (keys.length === 0) return null
+    return (
+        <div className="mt-1 px-3 py-2 text-[11px] leading-relaxed text-amber-800 dark:text-amber-300 bg-amber-500/10 rounded-md border border-amber-500/20">
+            <p className="font-semibold mb-1 flex items-center gap-1">
+                <AlertCircle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 flex-shrink-0" />
+                <span>{t("contracts.toUnlockFillIn", "To unlock, fill in:")}</span>
+            </p>
+            <div className="space-y-0.5 ml-1 text-muted-foreground dark:text-gray-400">
+                {keys.map((key) => (
+                    <span key={key} className="block">• {t(`documents.sources.${key}`, key)}</span>
+                ))}
+            </div>
+        </div>
+    )
+}
 
 /**
- * Contract generation modal with:
- * - Buy: Immediate PDF generation
- * - Sale: EU/Non-EU wizard with 3 document options
+ * "Generate Documents" window (dealer documents, phase 2, 27 Nov 2026).
  *
- * PDFs are generated via backend API endpoints at /api/vehicles/{id}/pdf/{type}
- * and opened in the in-app document previewer modal.
+ * The buttons come from the business's own document list on the server
+ * (/api/vehicles/{id}/documents). The region question shows only when one of the documents
+ * depends on it, the "fill in first" list comes from the values each document uses, and when a
+ * saved original exists but the layout or the car's data changed, the dealer chooses which version
+ * to print. PDFs open in the same in-app preview window with tabs and the same Print button.
  */
 export function ContractModal({
     open,
     onOpenChange,
     vehicle,
 }: ContractModalProps) {
-    const { t } = useTranslation()
+    const { t, i18n } = useTranslation()
+    const queryClient = useQueryClient()
     const [step, setStep] = useState<ModalStep>("choose-type")
-    const [saleRegion, setSaleRegion] = useState<SaleRegion | null>(null)
+    const [side, setSide] = useState<DocumentSide | null>(null)
+    const [region, setRegion] = useState<DocumentRegion | null>(null)
+    const [pendingDocs, setPendingDocs] = useState<VehicleDocument[]>([])
+    const [choices, setChoices] = useState<Record<number, DocumentVersion>>({})
+    const [versionOrigin, setVersionOrigin] = useState<ModalStep>("choose-type")
     const [originStep, setOriginStep] = useState<ModalStep>("choose-type")
     const [previewOpen, setPreviewOpen] = useState(false)
     const [previewDocs, setPreviewDocs] = useState<PdfEntry[]>([])
 
-    // Helper to get missing fields for Buy Contract
-    const getMissingBuyFields = () => {
-        if (!vehicle) return []
-        const missing: string[] = []
-        const v = vehicle as any
-        
-        if (!v.buy_price) missing.push(t("contracts.missingFields.buyPriceGross", "Buy Price (Gross)"))
-        if (!v.buy_date) missing.push(t("contracts.missingFields.buyDate", "Buy Date"))
-        if (!v.buy_payment_method_id && !v.buy_payment_method) missing.push(t("contracts.missingFields.paymentMethod", "Payment Method"))
-        if (!v.seller_id && !v.seller_name && !v.seller) missing.push(t("contracts.missingFields.seller", "Seller (Legal Entity)"))
-        
-        return missing
+    const vehicleId = vehicle?.internal_id ?? null
+    const buyQuery = useVehicleDocuments(vehicleId, "buy", null, open)
+    const saleQuery = useVehicleDocuments(vehicleId, "sale", null, open)
+    const regionQuery = useVehicleDocuments(vehicleId, side ?? "sale", region, open && side !== null && region !== null)
+    const baseQuery = side === "buy" ? buyQuery : saleQuery
+    const activeQuery = region ? regionQuery : baseQuery
+    const regionOptions: DocumentRegion[] = baseQuery.data?.region_options.length
+        ? baseQuery.data.region_options
+        : ["germany", "eu", "outside_eu"]
+
+    const refreshDocuments = () => {
+        if (vehicleId) queryClient.invalidateQueries({ queryKey: vehicleDocumentKeys.all(vehicleId) })
     }
 
-    // Helper to get missing fields for Sale Documents
-    const getMissingSaleFields = () => {
-        if (!vehicle) return []
-        const missing: string[] = []
-        const v = vehicle as any
-        
-        if (!v.sale_price) missing.push(t("contracts.missingFields.salePriceGross", "Sale Price (Gross)"))
-        if (!v.sale_date) missing.push(t("contracts.missingFields.saleDate", "Sale Date"))
-        if (!v.sale_payment_method_id && !v.sale_payment_method) missing.push(t("contracts.missingFields.paymentMethod", "Payment Method"))
-        if (!v.buyer_id && !v.buyer_name && !v.buyer) missing.push(t("contracts.missingFields.buyer", "Buyer (Legal Entity)"))
-        
-        return missing
+    const resetSteps = () => {
+        setStep("choose-type")
+        setSide(null)
+        setRegion(null)
+        setPendingDocs([])
+        setChoices({})
+        setOriginStep("choose-type")
     }
-
 
     // Reset state when modal closes
     const handleOpenChange = (isOpen: boolean) => {
         if (!isOpen) {
-            setStep("choose-type")
-            setSaleRegion(null)
-            setOriginStep("choose-type")
+            resetSteps()
             setPreviewOpen(false)
+            refreshDocuments()
         }
         onOpenChange(isOpen)
     }
 
-    // Helper: build API PDF URL
-    const pdfUrl = (type: string, params?: Record<string, string>) => {
-        let url = `/vehicles/${vehicle?.internal_id}/pdf/${type}`
-        if (params) {
-            const query = new URLSearchParams(params).toString()
-            if (query) url += `?${query}`
+    const formatDate = (iso: string) =>
+        new Intl.DateTimeFormat(i18n.language, { day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(iso))
+
+    const regionLabel = (value: DocumentRegion, forSide: DocumentSide | null) => {
+        if (forSide === "buy") return t(`documents.region.${value}`, value)
+        if (value === "germany") return t("contracts.saleWithinGermany", "Sale within Germany")
+        if (value === "eu") {
+            return regionOptions.includes("germany")
+                ? t("contracts.saleToOtherEuCountry", "Sale to another EU country")
+                : t("contracts.saleToEuCountry", "Sale to EU Country")
         }
-        return url
+        return t("contracts.saleOutsideEu", "Sale Outside EU")
     }
 
-    /**
-     * Core PDF generation handler.
-     * Directly opens the in-app document previewer modal with Access-style multi-doc tabs.
-     */
-    const triggerPdfGeneration = (pdfs: PdfEntry[], fromStep: ModalStep) => {
-        if (!vehicle?.internal_id) return
-
-        const resolved = pdfs.map((pdf) => ({ ...pdf, url: resolvePdfUrl(pdf.url) }))
-        setPreviewDocs(resolved)
+    /** Opens the in-app preview with one tab per document. */
+    const openDocuments = (
+        docs: VehicleDocument[],
+        fromStep: ModalStep,
+        chosen: Record<number, DocumentVersion>,
+        regionValue: DocumentRegion | null,
+    ) => {
+        if (!vehicleId) return
+        const entries = docs.map((doc) => {
+            // A saved original is printed unless "new" was chosen; without one, the first print is made and saved
+            const version: DocumentVersion | null = doc.saved ? (chosen[doc.id] ?? "saved") : null
+            return { label: doc.name, url: resolvePdfUrl(vehicleDocumentPdfPath(vehicleId, doc.id, regionValue, version)) }
+        })
+        setPreviewDocs(entries)
         setOriginStep(fromStep)
-        // Directly open the in-app document previewer
         setPreviewOpen(true)
+    }
+
+    const pickButton = (button: DocumentButtonGroup, fromStep: ModalStep, regionValue: DocumentRegion | null) => {
+        const changed = button.documents.filter(needsVersionChoice)
+        if (changed.length > 0) {
+            setPendingDocs(button.documents)
+            setChoices(Object.fromEntries(changed.map((d) => [d.id, "saved" as DocumentVersion])))
+            setVersionOrigin(fromStep)
+            setStep("version")
+            return
+        }
+        openDocuments(button.documents, fromStep, {}, regionValue)
+    }
+
+    const startSide = (chosenSide: DocumentSide) => {
+        const data = chosenSide === "buy" ? buyQuery.data : saleQuery.data
+        const state = sideState(data)
+        if (!data || !state?.canStart) return
+        setSide(chosenSide)
+        setRegion(null)
+        if (data.needs_region) {
+            setStep("region")
+        } else if (state.opensDirectly) {
+            pickButton(data.buttons[0], "choose-type", null)
+        } else {
+            setStep("buttons")
+        }
+    }
+
+    const handleSelectRegion = (value: DocumentRegion) => {
+        setRegion(value)
+        setStep("buttons")
     }
 
     const handlePreviewBack = () => {
         setPreviewOpen(false)
+        refreshDocuments()
         setStep(originStep)
-    }
-
-    const handleBuyContract = (e: React.MouseEvent) => {
-        e.preventDefault()
-        e.stopPropagation()
-        if (!vehicle?.internal_id) return
-        triggerPdfGeneration([
-            { label: t("contracts.purchaseContract", "Purchase Contract"), url: pdfUrl("buy-contract") },
-        ], step)
-    }
-
-    // Start sale contract wizard
-    const handleSaleContract = () => {
-        setStep("sale-region")
-    }
-
-    // Select EU/Non-EU region
-    const handleSelectRegion = (region: SaleRegion) => {
-        setSaleRegion(region)
-        setStep("sale-documents")
-    }
-
-    const handleSalesAgreement = (e: React.MouseEvent) => {
-        e.preventDefault()
-        e.stopPropagation()
-        if (!vehicle?.internal_id) return
-        triggerPdfGeneration([
-            { label: t("contracts.salesAgreement", "Sales Agreement"), url: pdfUrl("sale-agreement") },
-            { label: t("contracts.identityCheck", "Identity Check"), url: pdfUrl("identity-check") },
-        ], step)
-    }
-
-    const handleReceipt = (e: React.MouseEvent) => {
-        e.preventDefault()
-        e.stopPropagation()
-        if (!vehicle?.internal_id) return
-        const backendRegion = saleRegion === "non-eu" ? "outside_eu" : "eu"
-        triggerPdfGeneration([
-            { label: t("contracts.receipt", "Receipt"), url: pdfUrl("receipt", { region: backendRegion }) },
-            { label: t("contracts.identityCheck", "Identity Check"), url: pdfUrl("identity-check") },
-        ], step)
-    }
-
-    const handleBindingOrder = (e: React.MouseEvent) => {
-        e.preventDefault()
-        e.stopPropagation()
-        if (!vehicle?.internal_id) return
-        triggerPdfGeneration([
-            { label: t("contracts.bindingOrder", "Binding Order"), url: pdfUrl("binding-order") },
-        ], step)
+        if (originStep === "choose-type") resetSteps()
     }
 
     // Go back one step
     const handleBack = () => {
-        if (step === "sale-documents") {
-            setStep("sale-region")
-            setSaleRegion(null)
-        } else if (step === "sale-region") {
-            setStep("choose-type")
+        if (step === "version") {
+            setStep(versionOrigin)
+            if (versionOrigin === "choose-type") resetSteps()
+        } else if (step === "buttons") {
+            if (baseQuery.data?.needs_region) {
+                setStep("region")
+                setRegion(null)
+            } else {
+                resetSteps()
+            }
+        } else if (step === "region") {
+            resetSteps()
         }
     }
 
     if (!vehicle) return null
+
+    const renderSideCard = (cardSide: DocumentSide) => {
+        const query = cardSide === "buy" ? buyQuery : saleQuery
+        const state = sideState(query.data)
+        const isBuy = cardSide === "buy"
+        let subtitle = t("contracts.loadingDocuments", "Loading documents…")
+        if (query.isError) subtitle = t("contracts.documentsLoadFailed", "Documents could not be loaded")
+        else if (state?.noDocuments) subtitle = t("contracts.noDocumentsSetUp", "No documents set up yet")
+        else if (state?.unavailable) subtitle = t("contracts.notAvailableOnServer", "Not available on this server")
+        else if (state?.canStart) {
+            subtitle = state.opensDirectly ? t("contracts.opensPdf", "Opens PDF") : t("contracts.chooseOptions", "Choose options")
+        } else if (state) subtitle = t("contracts.notAvailable", "Not available")
+
+        return (
+            <div className="flex flex-col gap-2">
+                <Button
+                    type="button"
+                    variant="outline"
+                    className={`w-full h-auto flex-col gap-2 p-4 ${isBuy
+                        ? "hover:border-blue-500 hover:bg-blue-50 dark:hover:bg-blue-950"
+                        : "hover:border-green-500 hover:bg-green-50 dark:hover:bg-green-950"}`}
+                    onClick={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        startSide(cardSide)
+                    }}
+                    disabled={!state?.canStart}
+                >
+                    {query.isLoading
+                        ? <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+                        : <FileText className={`h-8 w-8 ${isBuy ? "text-blue-500" : "text-green-500"}`} />}
+                    <span className="font-medium">
+                        {isBuy ? t("contracts.purchaseContract", "Purchase Contract") : t("contracts.saleDocuments", "Sale Documents")}
+                    </span>
+                    <span className="text-xs text-muted-foreground whitespace-normal">{subtitle}</span>
+                </Button>
+                {state && !state.canStart && <MissingBox keys={state.missing} />}
+            </div>
+        )
+    }
+
+    const renderButtons = () => {
+        if (activeQuery.isLoading) {
+            return (
+                <div className="flex items-center gap-2 text-sm text-muted-foreground py-6 justify-center">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    {t("contracts.loadingDocuments", "Loading documents…")}
+                </div>
+            )
+        }
+        if (activeQuery.isError) {
+            return <p className="text-sm text-destructive">{t("contracts.documentsLoadFailed", "Documents could not be loaded")}</p>
+        }
+        const buttons = activeQuery.data?.buttons ?? []
+        if (buttons.length === 0) {
+            return <p className="text-sm text-muted-foreground">{t("contracts.noDocumentsForChoice", "No documents for this choice")}</p>
+        }
+        return (
+            <div className="space-y-3">
+                {buttons.map((button, index) => {
+                    const style = BUTTON_STYLES[index % BUTTON_STYLES.length]
+                    const usable = button.documents.every((d) => d.can_generate)
+                    const unavailable = button.documents.some((d) => !d.available)
+                    const Icon = side === "buy" ? FileText : style.Icon
+                    return (
+                        <div key={`${button.id ?? "doc"}-${button.name}-${index}`} className="flex flex-col gap-1">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                className={`w-full justify-start gap-3 h-auto p-3 ${style.hover}`}
+                                onClick={(e) => {
+                                    e.preventDefault()
+                                    e.stopPropagation()
+                                    pickButton(button, "buttons", region)
+                                }}
+                                disabled={!usable}
+                            >
+                                <Icon className={`h-6 w-6 flex-shrink-0 ${side === "buy" ? "text-blue-500" : style.icon}`} />
+                                <div className="text-left">
+                                    <span className="font-medium">{button.name}</span>
+                                    <p className="text-xs text-muted-foreground">
+                                        {usable
+                                            ? t("contracts.generatesPdfs", { count: button.documents.length })
+                                            : unavailable
+                                                ? t("contracts.notAvailableOnServer", "Not available on this server")
+                                                : t("contracts.notAvailable", "Not available")}
+                                    </p>
+                                </div>
+                            </Button>
+                            {!usable && !unavailable && <MissingBox keys={missingOf(button.documents)} />}
+                        </div>
+                    )
+                })}
+            </div>
+        )
+    }
+
+    const versionMessage = (doc: VehicleDocument) => {
+        const saved = doc.saved
+        if (!saved) return ""
+        const values = { name: doc.name, date: formatDate(saved.first_printed_at) }
+        if (saved.layout_changed && saved.data_changed) return t("documents.savedCopy.bothChanged", values)
+        if (saved.layout_changed) return t("documents.savedCopy.layoutChanged", values)
+        return t("documents.savedCopy.dataChanged", values)
+    }
+
+    const newVersionLabel = (doc: VehicleDocument) => {
+        if (doc.saved?.layout_changed && doc.saved.data_changed) return t("documents.savedCopy.printNewVersion", "Print new version")
+        if (doc.saved?.layout_changed) return t("documents.savedCopy.printNewLayout", "Print with new layout")
+        return t("documents.savedCopy.printCurrentData", "Print with current data")
+    }
+
+    const renderVersionChoice = () => {
+        const changed = pendingDocs.filter(needsVersionChoice)
+        const single = changed.length === 1
+        const choose = (doc: VehicleDocument, version: DocumentVersion) => {
+            const next = { ...choices, [doc.id]: version }
+            setChoices(next)
+            if (single) openDocuments(pendingDocs, versionOrigin, next, region)
+        }
+        return (
+            <div className="space-y-3">
+                <p className="text-sm text-muted-foreground">{t("documents.savedCopy.question", "Which version should be printed?")}</p>
+                {changed.map((doc) => {
+                    const choice = choices[doc.id] ?? "saved"
+                    return (
+                        <div key={doc.id} className="rounded-md border border-border p-3 space-y-2">
+                            <p className="text-sm flex items-start gap-2">
+                                <History className="h-4 w-4 mt-0.5 flex-shrink-0 text-amber-600" />
+                                <span>{versionMessage(doc)}</span>
+                            </p>
+                            {doc.saved?.data_changed && (
+                                <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-500/10 rounded px-2 py-1">
+                                    {t("documents.savedCopy.oldDataNote", "The saved original shows the old data.")}
+                                </p>
+                            )}
+                            <div className="grid grid-cols-2 gap-2">
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant={single || choice === "saved" ? "default" : "outline"}
+                                    className="h-auto whitespace-normal py-2"
+                                    onClick={() => choose(doc, "saved")}
+                                >
+                                    {t("documents.savedCopy.printSaved", "Print saved original")}
+                                </Button>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant={!single && choice === "new" ? "default" : "outline"}
+                                    className="h-auto whitespace-normal py-2"
+                                    onClick={() => choose(doc, "new")}
+                                >
+                                    {newVersionLabel(doc)}
+                                </Button>
+                            </div>
+                        </div>
+                    )
+                })}
+                {!single && (
+                    <Button
+                        type="button"
+                        className="w-full"
+                        onClick={() => openDocuments(pendingDocs, versionOrigin, choices, region)}
+                    >
+                        {t("documents.savedCopy.openDocuments", "Open documents")}
+                    </Button>
+                )}
+            </div>
+        )
+    }
 
     return (
         <>
@@ -180,8 +409,10 @@ export function ContractModal({
                                 size="icon"
                                 className="h-6 w-6 mr-1"
                                 onClick={handleBack}
+                                aria-label={t("common.back", "Back")}
+                                title={t("common.back", "Back")}
                             >
-                                <ArrowLeft className="h-4 w-4" />
+                                <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
                             </Button>
                         )}
                         <FileText className="h-5 w-5" />
@@ -204,140 +435,71 @@ export function ContractModal({
                         <div className="space-y-4">
                             <p className="text-sm text-muted-foreground">{t("contracts.selectDocumentType", "Select document type:")}</p>
                             <div className="grid grid-cols-2 gap-4 items-start">
-                                <div className="flex flex-col gap-2">
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        className="w-full h-auto flex-col gap-2 p-4 hover:border-blue-500 hover:bg-blue-50 dark:hover:bg-blue-950"
-                                        onClick={handleBuyContract}
-                                        disabled={!vehicle.can_generate_buy_contract}
-                                    >
-                                        <FileText className="h-8 w-8 text-blue-500" />
-                                        <span className="font-medium">{t("contracts.purchaseContract", "Purchase Contract")}</span>
-                                        <span className="text-xs text-muted-foreground">
-                                            {vehicle.can_generate_buy_contract ? t("contracts.opensPdf", "Opens PDF") : t("contracts.notAvailable", "Not available")}
-                                        </span>
-                                    </Button>
-                                    {!vehicle.can_generate_buy_contract && (
-                                        <div className="mt-1 px-3 py-2 text-[11px] leading-relaxed text-amber-800 dark:text-amber-300 bg-amber-500/10 rounded-md border border-amber-500/20">
-                                            <p className="font-semibold mb-1 flex items-center gap-1">
-                                                <AlertCircle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 flex-shrink-0" />
-                                                <span>{t("contracts.toUnlockFillIn", "To unlock, fill in:")}</span>
-                                            </p>
-                                            <div className="space-y-0.5 ml-1 text-muted-foreground dark:text-gray-400">
-                                                {getMissingBuyFields().map((f, i) => (
-                                                    <span key={i} className="block">• {f}</span>
-                                                ))}
-                                            </div>
-                                        </div>
-                                    )}
-                                </div>
-                                <div className="flex flex-col gap-2">
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        className="w-full h-auto flex-col gap-2 p-4 hover:border-green-500 hover:bg-green-50 dark:hover:bg-green-950"
-                                        onClick={handleSaleContract}
-                                        disabled={!vehicle.can_generate_sale_contract}
-                                    >
-                                        <FileText className="h-8 w-8 text-green-500" />
-                                        <span className="font-medium">{t("contracts.saleDocuments", "Sale Documents")}</span>
-                                        <span className="text-xs text-muted-foreground">
-                                            {vehicle.can_generate_sale_contract ? t("contracts.chooseOptions", "Choose options") : t("contracts.notAvailable", "Not available")}
-                                        </span>
-                                    </Button>
-                                    {!vehicle.can_generate_sale_contract && (
-                                        <div className="mt-1 px-3 py-2 text-[11px] leading-relaxed text-amber-800 dark:text-amber-300 bg-amber-500/10 rounded-md border border-amber-500/20">
-                                            <p className="font-semibold mb-1 flex items-center gap-1">
-                                                <AlertCircle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 flex-shrink-0" />
-                                                <span>{t("contracts.toUnlockFillIn", "To unlock, fill in:")}</span>
-                                            </p>
-                                            <div className="space-y-0.5 ml-1 text-muted-foreground dark:text-gray-400">
-                                                {getMissingSaleFields().map((f, i) => (
-                                                    <span key={i} className="block">• {f}</span>
-                                                ))}
-                                            </div>
-                                        </div>
-                                    )}
-                                </div>
+                                {renderSideCard("buy")}
+                                {renderSideCard("sale")}
                             </div>
+                            {(buyQuery.isError || saleQuery.isError) && (
+                                <Button type="button" variant="outline" size="sm" onClick={refreshDocuments}>
+                                    {t("common.retry", "Retry")}
+                                </Button>
+                            )}
                         </div>
                     )}
 
-                    {/* Step 2: Sale Region (EU vs Non-EU) */}
-                    {step === "sale-region" && (
-                        <div className="space-y-4">
-                            <p className="text-sm text-muted-foreground">{t("contracts.selectSaleDestination", "Select the sale destination:")}</p>
-                            <div className="grid grid-cols-2 gap-4">
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    className="h-auto flex-col gap-2 p-4 hover:border-primary hover:bg-primary/5"
-                                    onClick={() => handleSelectRegion("eu")}
-                                >
-                                    <Globe className="h-8 w-8 text-primary" />
-                                    <span className="font-medium">{t("contracts.saleToEuCountry", "Sale to EU Country")}</span>
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    className="h-auto flex-col gap-2 p-4 hover:border-orange-500 hover:bg-orange-50 dark:hover:bg-orange-950"
-                                    onClick={() => handleSelectRegion("non-eu")}
-                                >
-                                    <Globe className="h-8 w-8 text-orange-500" />
-                                    <span className="font-medium">{t("contracts.saleOutsideEu", "Sale Outside EU")}</span>
-                                </Button>
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Step 3: Document Selection */}
-                    {step === "sale-documents" && (
+                    {/* Step 2: Where the car goes (only when a document depends on it) */}
+                    {step === "region" && (
                         <div className="space-y-4">
                             <p className="text-sm text-muted-foreground">
-                                {saleRegion === "eu" ? t("contracts.saleToEuCountry", "Sale to EU Country") : t("contracts.saleOutsideEu", "Sale Outside EU")} - {t("contracts.selectDocumentType", "Select document:")}
+                                {side === "buy"
+                                    ? t("contracts.selectRegion", "Where does the car go?")
+                                    : t("contracts.selectSaleDestination", "Select the sale destination:")}
                             </p>
-                            <div className="space-y-3">
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    className="w-full justify-start gap-3 h-auto p-3 hover:border-green-500 hover:bg-green-50 dark:hover:bg-green-950"
-                                    onClick={handleSalesAgreement}
-                                >
-                                    <FileSignature className="h-6 w-6 text-green-500 flex-shrink-0" />
-                                    <div className="text-left">
-                                        <span className="font-medium">{t("contracts.salesAgreement", "Sales Agreement")}</span>
-                                        <p className="text-xs text-muted-foreground">{t("contracts.generatesTwoPdfs", "Generates 2 PDFs")}</p>
-                                    </div>
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    className="w-full justify-start gap-3 h-auto p-3 hover:border-blue-500 hover:bg-blue-50 dark:hover:bg-blue-950"
-                                    onClick={handleReceipt}
-                                >
-                                    <Receipt className="h-6 w-6 text-blue-500 flex-shrink-0" />
-                                    <div className="text-left">
-                                        <span className="font-medium">{t("contracts.receipt", "Receipt")}</span>
-                                        <p className="text-xs text-muted-foreground">{t("contracts.generatesTwoPdfs", "Generates 2 PDFs")}</p>
-                                    </div>
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    className="w-full justify-start gap-3 h-auto p-3 hover:border-purple-500 hover:bg-purple-50 dark:hover:bg-purple-950"
-                                    onClick={handleBindingOrder}
-                                >
-                                    <ClipboardList className="h-6 w-6 text-purple-500 flex-shrink-0" />
-                                    <div className="text-left">
-                                        <span className="font-medium">{t("contracts.bindingOrder", "Binding Order")}</span>
-                                        <p className="text-xs text-muted-foreground">{t("contracts.generatesOnePdf", "Generates 1 PDF")}</p>
-                                    </div>
-                                </Button>
+                            <div className={`grid gap-4 ${regionOptions.length === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
+                                {regionOptions.map((value) => {
+                                    const suggested = baseQuery.data?.suggested_region === value
+                                    return (
+                                        <Button
+                                            key={value}
+                                            type="button"
+                                            variant="outline"
+                                            className={`h-auto flex-col gap-2 p-4 whitespace-normal ${REGION_STYLES[value].hover} ${suggested ? "border-2 border-primary ring-2 ring-primary/20" : ""}`}
+                                            onClick={() => handleSelectRegion(value)}
+                                            autoFocus={suggested}
+                                        >
+                                            <Globe className={`h-8 w-8 ${REGION_STYLES[value].icon}`} />
+                                            <span className="font-medium text-center">{regionLabel(value, side)}</span>
+                                            {suggested && (
+                                                <span className="text-[10px] font-semibold uppercase tracking-wide text-primary">
+                                                    {t("contracts.suggested", "Suggested")}
+                                                </span>
+                                            )}
+                                        </Button>
+                                    )
+                                })}
                             </div>
+                            {baseQuery.data?.suggested_region && baseQuery.data.suggested_from && (
+                                <p className="text-xs text-muted-foreground">
+                                    {t("contracts.suggestedFrom", "Suggested from the country of the buyer or seller: {{country}}. Please check.", {
+                                        country: baseQuery.data.suggested_from,
+                                    })}
+                                </p>
+                            )}
                         </div>
                     )}
 
+                    {/* Step 3: The business's own buttons */}
+                    {step === "buttons" && (
+                        <div className="space-y-4">
+                            <p className="text-sm text-muted-foreground">
+                                {region ? `${regionLabel(region, side)} - ` : ""}
+                                {t("contracts.selectDocumentType", "Select document:")}
+                            </p>
+                            {renderButtons()}
+                        </div>
+                    )}
+
+                    {/* Step 4: Saved original or new version */}
+                    {step === "version" && renderVersionChoice()}
                 </div>
             </DialogContent>
         </Dialog>
@@ -348,9 +510,8 @@ export function ContractModal({
             onOpenChange={(isOpen) => {
                 setPreviewOpen(isOpen)
                 if (!isOpen) {
-                    setStep("choose-type")
-                    setSaleRegion(null)
-                    setOriginStep("choose-type")
+                    resetSteps()
+                    refreshDocuments()
                     onOpenChange(false)
                 }
             }}

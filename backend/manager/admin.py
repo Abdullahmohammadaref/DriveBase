@@ -1,4 +1,5 @@
-from django.contrib import admin
+from django import forms
+from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
 from manager.models import (
@@ -7,7 +8,14 @@ from manager.models import (
     Color, FuelType, DamageType, DoorsChoice, TaxPercentage,
     Category, Subcategory, Currency, KeyNumber,
     Vehicle, Transaction, VehicleExpenseEarning,
-    AuthActionRequest, ActivityLog
+    AuthActionRequest, ActivityLog,
+    DocumentTemplate, DocumentTemplateFile, DocumentField, DocumentButton, DocumentButtonItem, SavedDocument,
+    DocumentCountryRegion,
+)
+from manager.documents.code_kind import CODE_KEY_CHOICES
+from manager.documents.pdf_forms import MAX_BYTES
+from manager.documents.service import (
+    DocumentError, activation_problems, add_file, fields_map, unlinked_boxes as service_unlinked,
 )
 
 
@@ -218,3 +226,130 @@ class ActivityLogAdmin(admin.ModelAdmin):
     list_filter = ('action', 'entity_type', 'business', 'timestamp')
     search_fields = ('entity_name', 'details', 'user__username')
     readonly_fields = ('timestamp',)
+
+
+# =============================================================================
+# Dealer documents (27 Nov 2026): onboarding a dealer's documents
+# =============================================================================
+
+class DocumentTemplateForm(forms.ModelForm):
+    upload = forms.FileField(
+        required=False,
+        help_text="PDF form with named boxes (max 10 MB). Becomes the current file; scripts are removed.",
+    )
+    code_key = forms.ChoiceField(
+        required=False, choices=[('', '---')] + CODE_KEY_CHOICES,
+        help_text="Only for kind 'code': which of the first dealer's generators to call.",
+    )
+
+    class Meta:
+        model = DocumentTemplate
+        fields = '__all__'
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get('kind') == 'code' and not cleaned.get('code_key'):
+            self.add_error('code_key', "Choose a generator for a 'code' document.")
+        if cleaned.get('kind') != 'code':
+            cleaned['code_key'] = None
+        if cleaned.get('is_invoice') and cleaned.get('side') != 'sale':
+            self.add_error('is_invoice', "Only a sale document can be the invoice.")
+        if cleaned.get('status') == 'active' and self.instance.pk and not cleaned.get('upload'):
+            problems = activation_problems(self.instance)
+            if problems and cleaned.get('kind') == 'pdf_form':
+                self.add_error('status', f"Cannot activate yet: {', '.join(problems)}")
+        return cleaned
+
+
+class DocumentTemplateFileInline(admin.TabularInline):
+    model = DocumentTemplateFile
+    extra = 0
+    can_delete = False
+    fields = ('version', 'file_name', 'size', 'is_current', 'uploaded_by', 'uploaded_at', 'boxes')
+    readonly_fields = fields
+
+    def boxes(self, obj):
+        return ", ".join(sorted({b['name'] for b in (obj.box_names or [])}))
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(DocumentTemplate)
+class DocumentTemplateAdmin(admin.ModelAdmin):
+    form = DocumentTemplateForm
+    list_display = ('name', 'business', 'side', 'kind', 'code_key', 'status', 'is_invoice', 'sort_order')
+    list_filter = ('business', 'side', 'kind', 'status')
+    search_fields = ('name',)
+    readonly_fields = ('internal_id', 'unlinked_boxes', 'created_at', 'updated_at', 'created_by', 'updated_by')
+    inlines = [DocumentTemplateFileInline]
+
+    def unlinked_boxes(self, obj):
+        if not obj.pk:
+            return ""
+        return ", ".join(service_unlinked(obj, fields_map(obj.business))) or "none"
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.created_by = request.user
+        obj.updated_by = request.user
+        upload = form.cleaned_data.get('upload')
+        if upload and obj.status == 'active':
+            obj.status = 'draft'  # a new file is previewed and activated again
+        super().save_model(request, obj, form, change)
+        if upload:
+            try:
+                add_file(obj, upload.read(MAX_BYTES + 1), upload.name, request.user)
+            except DocumentError as exc:
+                self.message_user(request, f"File not stored: {', '.join(exc.problems)}", level=messages.ERROR)
+
+
+@admin.register(DocumentField)
+class DocumentFieldAdmin(admin.ModelAdmin):
+    list_display = ('name', 'source', 'format', 'business')
+    list_filter = ('business', 'source')
+    search_fields = ('name',)
+    readonly_fields = ('internal_id',)
+
+
+class DocumentButtonItemInline(admin.TabularInline):
+    model = DocumentButtonItem
+    extra = 1
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        # Only documents of the button's own business
+        if db_field.name == 'template':
+            button_id = request.resolver_match.kwargs.get('object_id')
+            button = DocumentButton.objects.filter(pk=button_id).first() if button_id else None
+            if button is not None:
+                kwargs['queryset'] = DocumentTemplate.objects.filter(business=button.business)
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+
+@admin.register(DocumentButton)
+class DocumentButtonAdmin(admin.ModelAdmin):
+    list_display = ('name', 'business', 'side', 'sort_order')
+    list_filter = ('business', 'side')
+    readonly_fields = ('internal_id',)
+    inlines = [DocumentButtonItemInline]
+
+
+@admin.register(SavedDocument)
+class SavedDocumentAdmin(admin.ModelAdmin):
+    list_display = ('template', 'vehicle', 'business', 'first_printed_at', 'printed_by', 'region')
+    list_filter = ('business',)
+    readonly_fields = ('business', 'vehicle', 'template', 'sha256', 'layout_fingerprint', 'data_fingerprint',
+                       'region', 'first_printed_at', 'printed_by')
+    exclude = ('pdf',)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(DocumentCountryRegion)
+class DocumentCountryRegionAdmin(admin.ModelAdmin):
+    list_display = ('country', 'region', 'business')
+    list_filter = ('business', 'region')

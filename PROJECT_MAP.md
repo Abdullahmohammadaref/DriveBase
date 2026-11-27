@@ -58,7 +58,7 @@ This is the **only Django app**. All models, APIs, and views live here.
 
 | File | Purpose | Key Contents |
 |---|---|---|
-| `models.py` | **ALL data models** (1,870+ lines) | `Business`, `Branch`, `User`, `LegalEntity`, `Vehicle`, `Transaction`, `AuthActionRequest`, `ActivityLog`, `KeyNumber`, `SaleInvoiceCounter` (highest invoice number per business), `CashBookSettings` (cash payment method and opening balance per business), `EInvoice` (issued e-invoices and cancellations; file kept in the database, never changed or deleted) + 11 dynamic choice models (`PaymentMethod`, `VehicleType`, `BodyType`, `Make`, `VehicleModel`, `Color`, `FuelType`, `DamageType`, `DoorsChoice`, `TaxPercentage`, `Category`, `Subcategory`, `Currency`) |
+| `models.py` | **ALL data models** (1,870+ lines) | `Business`, `Branch`, `User`, `LegalEntity`, `Vehicle`, `Transaction`, `AuthActionRequest`, `ActivityLog`, `KeyNumber`, `SaleInvoiceCounter` (highest invoice number per business), `CashBookSettings` (cash payment method and opening balance per business), `EInvoice` (issued e-invoices and cancellations; file kept in the database, never changed or deleted), dealer documents: `DocumentTemplate`, `DocumentTemplateFile` (uploaded PDF forms with history, in the database), `DocumentField`, `DocumentButton` + `DocumentButtonItem`, `SavedDocument` (first printed copy), `DocumentCountryRegion` (country → Germany/EU/outside EU) + 11 dynamic choice models (`PaymentMethod`, `VehicleType`, `BodyType`, `Make`, `VehicleModel`, `Color`, `FuelType`, `DamageType`, `DoorsChoice`, `TaxPercentage`, `Category`, `Subcategory`, `Currency`) |
 | `migrations/` | Django migration files | Auto-generated — never edit applied migrations |
 
 #### API Layer (Django Ninja)
@@ -72,7 +72,8 @@ This is the **only Django app**. All models, APIs, and views live here.
 | `settings_api.py` | Business settings, user management, branch management | `/api/settings/` |
 | `activity_logs_api.py` | Activity log retrieval (read-only) | `/api/activity-logs/` |
 | `dashboard_api.py` | Aggregated dashboard KPIs, monthly trends, financial breakdown | `/api/dashboard/` |
-| `einvoice_api.py` | E-invoices for German company buyers: status, draft preview, issue, download, cancel; logic in `einvoice.py` (ZUGFeRD XML via drafthorse, stored in `EInvoice`) | `/api/vehicles/{id}/e-invoices` |
+| `einvoice_api.py` | E-invoices for German company buyers: status, draft preview, issue, download, cancel; logic in `einvoice.py` (ZUGFeRD XML via drafthorse, stored in `EInvoice`); the PDF is the business's document marked "is the invoice" | `/api/vehicles/{id}/e-invoices` |
+| `documents_api.py` | Dealer documents: documents that match a car, one PDF (saved original or new layout), ZIP; setup of documents, uploaded PDF forms, fields, buttons, preview, check. Logic in `documents/` | `/api/vehicles/{id}/documents`, `/api/document-templates`, `/api/document-fields`, `/api/document-buttons` |
 | `accounting_api.py` | Exports for the tax adviser (VAT overview, sales list, stock list as PDF/CSV) and cash book overview; lists built in `accounting_reports.py` | `/api/accounting/` |
 | `permissions.py` | Who may see what: managers everything; employees need "transactions access" / "people & companies access" / "accounting access" (accounting pages, cash book, issuing/cancelling e-invoices) | (used by the API files) |
 | `rate_limit.py` | Login, password reset and registration attempt limits (cache "ratelimit") | (used by `auth_api.py`) |
@@ -88,10 +89,16 @@ This is the **only Django app**. All models, APIs, and views live here.
 
 | File | Purpose |
 |---|---|
-| `pdf_generators/vehicle_pdfs.py` | Vehicle PDF generators (private, gitignored) |
+| `pdf_generators/vehicle_pdfs.py` | Vehicle PDF generators (private, gitignored); the first dealer's six documents, used as documents of kind "code" |
 | `pdf_generators/transaction_pdfs.py` | Transaction PDF generators (private, gitignored) |
-| `views.py` | **Legacy views** — imports the generators; called by the PDF endpoints in `api.py` |
+| `views.py` | **Legacy views** — imports the generators (transaction PDFs still go through it) |
 | `pdf_helpers.py` | Compatibility helpers that adapt model fields for the PDF generators |
+| `documents/` | Dealer documents (27 Nov 2026): `values.py` (fixed list of app values + builder, Decimal), `words.py` (German amount in words), `conditions.py`, `pdf_forms.py` (read/check/fill/flatten PDF forms), `code_kind.py` (calls the private generators), `service.py` (matching, PDFs, saved copies, ZIP, old `/pdf/*` addresses), `samples.py` (preview car), `setup.py` (first dealer's setup) |
+| `management/commands/setup_code_documents.py` | Fills in the first dealer's documents and buttons as data |
+| `documents/word_files.py`, `documents/regions.py` | Phase 4: Word templates (`{{placeholders}}`, `{{wenn}}` paragraphs, LibreOffice to PDF) and where the car goes from the buyer's country (`DocumentCountryRegion`) |
+| `management/commands/compare_replacement_documents.py` | Side-by-side pictures of a built-in document and the document meant to replace it (local only) |
+| frontend `components/settings/documents/` | Documents and Fields cards in business settings (managers): upload, link boxes, preview, activate, buttons, fields; `components/vehicles/ContractModal.tsx` is the "Generate Documents" window built from the server's list |
+| `management/commands/check_code_documents.py` | Side-by-side check: old vs new PDFs, every page compared as a picture (local only) |
 
 #### Authentication
 

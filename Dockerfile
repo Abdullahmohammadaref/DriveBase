@@ -11,6 +11,17 @@ RUN apt-get update && apt-get install -y \
     zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
 
+# Dealer documents (27 Nov 2026): Word templates are turned into PDFs with LibreOffice.
+# Liberation and Carlito/Caladea are metric-compatible with Arial/Times/Calibri/Cambria, so Word
+# files keep their line breaks. Adds roughly 300-500 MB to the image.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libreoffice-writer-nogui \
+    fonts-liberation \
+    fonts-dejavu-core \
+    fonts-crosextra-carlito \
+    fonts-crosextra-caladea \
+    && rm -rf /var/lib/apt/lists/*
+
 # Install Python dependencies
 COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt gunicorn whitenoise

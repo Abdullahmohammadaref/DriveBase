@@ -165,6 +165,8 @@ drivebase/
 │   │   ├── transaction_api.py # Transaction CRUD API
 │   │   ├── accounting_api.py # Tax adviser exports + cash book
 │   │   ├── einvoice_api.py  # E-invoices (ZUGFeRD) for German company buyers
+│   │   ├── documents_api.py # Dealer documents (per-business PDF forms, buttons, saved copies)
+│   │   ├── documents/       # Dealer documents logic (values, PDF forms, "code" kind, service)
 │   │   ├── settings_api.py  # Business settings API
 │   │   ├── schemas.py       # Pydantic schemas
 │   │   ├── pdf_generators/  # PDF generators (private, gitignored)
@@ -279,6 +281,7 @@ The REST API is built with **Django Ninja** and mounted at `/api/`. All endpoint
 | `/api/activity-logs/` | `activity_logs_api.py` | Activity log retrieval |
 | `/api/vehicles/{id}/e-invoices` | `einvoice_api.py` | E-invoice status, draft preview, issue, download, cancel |
 | `/api/accounting/` | `accounting_api.py` | VAT overview, sales list, stock list (PDF/CSV), cash book overview |
+| `/api/vehicles/{id}/documents`, `/api/document-templates`, `/api/document-fields`, `/api/document-buttons` | `documents_api.py` | Dealer documents for a car (PDF, saved original, ZIP) and their setup |
 | `/api/` | `api.py` | Legal entities, dynamic choices, PDF generation |
 
 Interactive docs available at **http://localhost:8000/api/docs**

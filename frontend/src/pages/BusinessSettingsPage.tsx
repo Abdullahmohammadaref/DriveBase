@@ -10,6 +10,8 @@ import { VehicleImageUpload } from "@/components/vehicles/VehicleImageUpload"
 import MobileDeSettingsCard from "@/components/settings/MobileDeSettingsCard"
 import DataSovereigntyCard from "@/components/settings/DataSovereigntyCard"
 import StarMoneySyncSettingsCard from "@/components/settings/StarMoneySyncSettingsCard"
+import DocumentSetupCard from "@/components/settings/documents/DocumentSetupCard"
+import DocumentFieldsCard from "@/components/settings/documents/DocumentFieldsCard"
 
 interface Branch {
     id: number
@@ -532,6 +534,10 @@ export default function BusinessSettingsPage() {
                     </div>
                 </div>
             </div>
+
+            {/* Dealer documents (27 Nov 2026): the business's own PDF forms, buttons and fields */}
+            <DocumentSetupCard />
+            <DocumentFieldsCard />
 
             {/* StarMoney Automated Bank CSV Sync Card */}
             <StarMoneySyncSettingsCard />

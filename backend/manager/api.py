@@ -13,6 +13,7 @@ Authentication: Uses Django session authentication (same-domain SPA).
 from ninja import Router, Query, File, Form
 from ninja.files import UploadedFile
 from ninja.security import django_auth
+from ninja.errors import HttpError
 from django.shortcuts import get_object_or_404
 from django.http import FileResponse, HttpResponse
 from django.db.models import Q, Sum, Case, When, F, Value, DecimalField, Count, Prefetch
@@ -3254,67 +3255,60 @@ def activate_legal_entity(request, internal_id: int):
 # PDF Generation Endpoints
 # =============================================================================
 
+# 27 Nov 2026 (dealer documents): these old addresses keep working for one release. Each now looks
+# up the business's document of kind "code" for it (see manager/documents/) and calls the same
+# private generator with the same inputs, so the PDF is unchanged. A business without that document
+# gets 404. The new addresses are in documents_api.py.
+
+def _legacy_document(request, internal_id: int, slug: str, region: Optional[str] = None):
+    from .documents.service import DocumentError, legacy_pdf
+
+    business = get_user_business(request)
+    vehicle = get_object_or_404(Vehicle, business=business, internal_id=internal_id)
+    try:
+        pdf = legacy_pdf(request, vehicle, slug, region)
+    except DocumentError as exc:
+        raise HttpError(exc.status, exc.code)
+    return HttpResponse(pdf, content_type="application/pdf")
+
+
 @router.get("/vehicles/{internal_id}/pdf/buy-contract")
 def download_buy_contract(request, internal_id: int):
     """
     Generate and download buy contract PDF.
     Vehicle model has built-in get_*_display() compatibility for legacy PDF code.
     """
-    business = get_user_business(request)
-    get_object_or_404(Vehicle, business=business, internal_id=internal_id)
-    
-    from . import views as legacy_views
-    return legacy_views.generate_vehicle_buy_contract_pdf(request, business.name, internal_id)
+    return _legacy_document(request, internal_id, "buy-contract")
 
 
 @router.get("/vehicles/{internal_id}/pdf/sale-contract")
 def download_sale_contract(request, internal_id: int):
     """Generate and download sale contract PDF"""
-    business = get_user_business(request)
-    get_object_or_404(Vehicle, business=business, internal_id=internal_id)
-    
-    from . import views as legacy_views
-    return legacy_views.generate_vehicle_sale_contract_pdf(request, business.name, internal_id)
+    return _legacy_document(request, internal_id, "sale-contract")
 
 
 @router.get("/vehicles/{internal_id}/pdf/identity-check")
 def download_identity_check(request, internal_id: int):
     """Generate and download identity check PDF"""
-    business = get_user_business(request)
-    get_object_or_404(Vehicle, business=business, internal_id=internal_id)
-    
-    from . import views as legacy_views
-    return legacy_views.generate_identity_check_pdf(request, business.name, internal_id)
+    return _legacy_document(request, internal_id, "identity-check")
 
 
 @router.get("/vehicles/{internal_id}/pdf/binding-order")
 def download_binding_order(request, internal_id: int):
     """Generate and download binding order PDF"""
-    business = get_user_business(request)
-    get_object_or_404(Vehicle, business=business, internal_id=internal_id)
-    
-    from . import views as legacy_views
-    return legacy_views.generate_binding_order_pdf(request, business.name, internal_id)
+    return _legacy_document(request, internal_id, "binding-order")
 
 
 @router.get("/vehicles/{internal_id}/pdf/sale-agreement")
 def download_sale_agreement(request, internal_id: int):
     """Generate and download sale agreement PDF"""
-    business = get_user_business(request)
-    get_object_or_404(Vehicle, business=business, internal_id=internal_id)
-    
-    from . import views as legacy_views
-    return legacy_views.generate_sale_agreement_pdf(request, business.name, internal_id)
+    return _legacy_document(request, internal_id, "sale-agreement")
 
 
 @router.get("/vehicles/{internal_id}/pdf/receipt")
 def download_receipt(request, internal_id: int, region: Optional[str] = Query(None)):
     """Generate and download receipt PDF"""
-    business = get_user_business(request)
-    get_object_or_404(Vehicle, business=business, internal_id=internal_id)
-    
-    from . import views as legacy_views
-    return legacy_views.generate_receipt_verkaufvertrag_pdf(request, business.name, internal_id, region=region)
+    return _legacy_document(request, internal_id, "receipt", region)
 
 
 @router.get("/vehicles/{internal_id}/pdf/download-zip")
@@ -3328,49 +3322,19 @@ def download_vehicle_documents_zip(
     Package requested vehicle PDFs into a single ZIP archive for instant download.
     Provides guaranteed native download compatibility across Web and Desktop (Tauri/WebView2).
     """
+    from .documents.service import DocumentError, legacy_zip, vehicle_zip_name
+
     business = get_user_business(request)
     vehicle = get_object_or_404(Vehicle, business=business, internal_id=internal_id)
-    
-    from . import views as legacy_views
-    import zipfile
-    
+
     doc_types = [d.strip() for d in docs.split(",") if d.strip()]
-    zip_buffer = io.BytesIO()
-    
-    safe_make = (vehicle.make_name or "Fahrzeug").replace(" ", "_")
-    safe_model = (vehicle.model_name or "").replace(" ", "_")
-    safe_name = f"{safe_make}_{safe_model}".strip("_")
-    
-    with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-        for idx, doc_type in enumerate(doc_types, start=1):
-            pdf_response = None
-            filename = f"{idx:02d}_{doc_type}.pdf"
-            
-            if doc_type == "buy-contract":
-                pdf_response = legacy_views.generate_vehicle_buy_contract_pdf(request, business.name, internal_id)
-                filename = f"{idx:02d}_Kaufvertrag_Einkauf.pdf"
-            elif doc_type == "sale-contract":
-                pdf_response = legacy_views.generate_vehicle_sale_contract_pdf(request, business.name, internal_id)
-                filename = f"{idx:02d}_Kaufvertrag_Verkauf.pdf"
-            elif doc_type == "identity-check":
-                pdf_response = legacy_views.generate_identity_check_pdf(request, business.name, internal_id)
-                filename = f"{idx:02d}_Identitaetspruefung.pdf"
-            elif doc_type == "binding-order":
-                pdf_response = legacy_views.generate_binding_order_pdf(request, business.name, internal_id)
-                filename = f"{idx:02d}_Verbindliche_Bestellung.pdf"
-            elif doc_type == "sale-agreement":
-                pdf_response = legacy_views.generate_sale_agreement_pdf(request, business.name, internal_id)
-                filename = f"{idx:02d}_Verkaufvertrag.pdf"
-            elif doc_type == "receipt":
-                pdf_response = legacy_views.generate_receipt_verkaufvertrag_pdf(request, business.name, internal_id, region=region)
-                filename = f"{idx:02d}_Quittung.pdf"
-                
-            if pdf_response and hasattr(pdf_response, "content"):
-                zf.writestr(filename, pdf_response.content)
-                
-    zip_buffer.seek(0)
-    response = HttpResponse(zip_buffer.getvalue(), content_type="application/zip")
-    response["Content-Disposition"] = f'attachment; filename="{safe_name}_Dokumente.zip"'
+    try:
+        content = legacy_zip(request, vehicle, doc_types, region)
+    except DocumentError as exc:
+        raise HttpError(exc.status, exc.code)
+
+    response = HttpResponse(content, content_type="application/zip")
+    response["Content-Disposition"] = f'attachment; filename="{vehicle_zip_name(vehicle)}"'
     return response
 
 

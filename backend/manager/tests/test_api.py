@@ -1177,6 +1177,10 @@ class VehiclePdfGenerationTests(BaseTestCase):
     def setUp(self):
         super().setUp()
         self.login_manager_a()
+        # 27 Nov 2026 (dealer documents): the old PDF addresses now use the business's "code"
+        # documents, so business A gets the first dealer's setup (a business without it gets 404)
+        from manager.documents.setup import setup_code_documents
+        setup_code_documents(self.business_a)
 
         # Configure vehicle_a with all required buy and sale contract fields
         self.vehicle_a.seller = self.legal_entity_a

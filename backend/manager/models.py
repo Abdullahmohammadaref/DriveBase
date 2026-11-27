@@ -2340,3 +2340,284 @@ class ActivityLog(models.Model):
     
     def __str__(self):
         return f"{self.user.username if self.user else 'System'} {self.action} {self.entity_type} [{self.entity_name}]"
+
+
+################################################################
+# Dealer documents (27 Nov 2026, .agents/artifacts/document-templates/plan.md)
+#
+# Each business has its own list of documents, stored as data. A document is either a fillable
+# PDF form (kind 'pdf_form') whose named boxes are linked to app values through the business's
+# fields, or one of the first dealer's existing Python generators (kind 'code'). All new data lives
+# in new tables; Business gets no new columns (migration 0081 imports the real Business model).
+# Template files and saved copies are kept in the database (BinaryField), never in media/.
+################################################################
+
+def _next_internal_id(model, business):
+    last = model.objects.filter(business=business).order_by('-internal_id').first()
+    return (last.internal_id + 1) if last and last.internal_id else 1
+
+
+class DocumentTemplate(models.Model):
+    """One document of a business: when it shows, how many copies, and what makes the PDF."""
+    SIDE_CHOICES = [
+        ('buy', _('Buy')),
+        ('sale', _('Sale')),
+    ]
+    KIND_CHOICES = [
+        ('pdf_form', _('PDF form')),
+        ('code', _('Code (built-in generator)')),
+        # Phase 4: a Word file with {{placeholders}} and {{wenn ...}} paragraphs, turned into a PDF
+        ('docx', _('Word file')),
+    ]
+    PARTY_CHOICES = [
+        ('individual', _('Private person')),
+        ('company', _('Company')),
+    ]
+    REGION_CHOICES = [
+        ('germany', _('Germany')),
+        ('eu', _('Other EU country')),
+        ('outside_eu', _('Outside the EU')),
+    ]
+    TAX_CASE_CHOICES = [
+        ('normal', _('Normal VAT')),
+        ('margin', _('Margin scheme (§ 25a)')),
+        ('none', _('No VAT')),
+    ]
+    STATUS_CHOICES = [
+        ('draft', _('Draft')),
+        ('active', _('Active')),
+        ('inactive', _('Inactive')),
+    ]
+
+    business = models.ForeignKey(
+        Business, on_delete=models.CASCADE, related_name='document_templates', verbose_name=_('business'),
+    )
+    internal_id = models.PositiveIntegerField(_('internal id'), blank=True, null=True)
+    name = models.CharField(_('name'), max_length=200)
+    side = models.CharField(_('used on'), max_length=10, choices=SIDE_CHOICES, default='sale')
+    kind = models.CharField(_('kind'), max_length=20, choices=KIND_CHOICES, default='pdf_form')
+    code_key = models.CharField(_('code generator'), max_length=50, blank=True, null=True)
+    # Conditions: empty = any
+    party_type = models.CharField(_('other side'), max_length=20, choices=PARTY_CHOICES, blank=True, null=True)
+    region = models.CharField(_('where the car goes'), max_length=20, choices=REGION_CHOICES, blank=True, null=True)
+    tax_case = models.CharField(_('tax'), max_length=20, choices=TAX_CASE_CHOICES, blank=True, null=True)
+    copies = models.PositiveSmallIntegerField(_('copies'), default=1)
+    copy_labels = models.TextField(_('copy labels (one per line)'), blank=True, default='')
+    sort_order = models.IntegerField(_('order'), default=0)
+    is_invoice = models.BooleanField(_('is the invoice'), default=False)
+    keep_saved_copy = models.BooleanField(_('keep a saved copy'), default=False)
+    status = models.CharField(_('status'), max_length=20, choices=STATUS_CHOICES, default='draft')
+    # Phase 4: the built-in ("code") document this one is meant to replace (first dealer switch-over)
+    replaces = models.ForeignKey(
+        'self', on_delete=models.SET_NULL, null=True, blank=True, related_name='replaced_by',
+        verbose_name=_('replaces'),
+    )
+    created_at = models.DateTimeField(_('created at'), auto_now_add=True)
+    updated_at = models.DateTimeField(_('updated at'), auto_now=True)
+    created_by = models.ForeignKey(
+        'User', on_delete=models.SET_NULL, null=True, blank=True, related_name='+', verbose_name=_('created by'),
+    )
+    updated_by = models.ForeignKey(
+        'User', on_delete=models.SET_NULL, null=True, blank=True, related_name='+', verbose_name=_('updated by'),
+    )
+
+    class Meta:
+        ordering = ['business', 'side', 'sort_order', 'internal_id']
+        unique_together = ['business', 'internal_id']
+        constraints = [
+            # At most one invoice per business (the e-invoice uses it)
+            models.UniqueConstraint(
+                fields=['business'], condition=Q(is_invoice=True), name='one_invoice_document_per_business',
+            ),
+        ]
+        verbose_name = _('document')
+        verbose_name_plural = _('documents')
+
+    def save(self, *args, **kwargs):
+        if not self.internal_id and self.business_id:
+            self.internal_id = _next_internal_id(DocumentTemplate, self.business)
+        super().save(*args, **kwargs)
+
+    @property
+    def labels(self):
+        """Copy labels as a list, one per copy ('' where none was typed)."""
+        lines = [line.strip() for line in (self.copy_labels or '').splitlines()]
+        return [lines[i] if i < len(lines) else '' for i in range(max(self.copies or 1, 1))]
+
+    @property
+    def current_file(self):
+        return self.files.filter(is_current=True).first()
+
+    def __str__(self):
+        return f"{self.name} ({self.business})"
+
+
+class DocumentTemplateFile(models.Model):
+    """An uploaded PDF form of a document. Older uploads are kept, so a bad one can be rolled back."""
+    template = models.ForeignKey(
+        DocumentTemplate, on_delete=models.CASCADE, related_name='files', verbose_name=_('document'),
+    )
+    version = models.PositiveIntegerField(_('version'), default=1)
+    file = models.BinaryField(_('file'))
+    file_name = models.CharField(_('file name'), max_length=255, blank=True, default='')
+    size = models.PositiveIntegerField(_('size (bytes)'), default=0)
+    sha256 = models.CharField(_('SHA-256'), max_length=64, blank=True, default='')
+    # Boxes read on upload: [{"name", "type", "page", "rect", "font", "font_size", "multiline", "align"}]
+    box_names = models.JSONField(_('boxes'), default=list, blank=True)
+    # Phase 4: boxes placed in the app on top of the PDF (same shape), for PDFs without form boxes
+    placed_boxes = models.JSONField(_('boxes placed in the app'), default=list, blank=True)
+    uploaded_by = models.ForeignKey(
+        'User', on_delete=models.SET_NULL, null=True, blank=True, related_name='+', verbose_name=_('uploaded by'),
+    )
+    uploaded_at = models.DateTimeField(_('uploaded at'), auto_now_add=True)
+    is_current = models.BooleanField(_('is current'), default=False)
+
+    class Meta:
+        ordering = ['template', '-version']
+        unique_together = ['template', 'version']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['template'], condition=Q(is_current=True), name='one_current_file_per_document',
+            ),
+        ]
+        verbose_name = _('document file')
+        verbose_name_plural = _('document files')
+
+    def __str__(self):
+        return f"{self.template.name} v{self.version}"
+
+
+class DocumentField(models.Model):
+    """A box name in the dealer's own words, linked to a value from the app's fixed list."""
+    business = models.ForeignKey(
+        Business, on_delete=models.CASCADE, related_name='document_fields', verbose_name=_('business'),
+    )
+    internal_id = models.PositiveIntegerField(_('internal id'), blank=True, null=True)
+    name = models.CharField(_('name'), max_length=200)
+    source = models.CharField(_('linked to'), max_length=60)
+    format = models.CharField(_('format'), max_length=30, blank=True, default='')
+    # For "text by case": {"normal": "...", "margin": "...", "none": "..."} and the like
+    case_texts = models.JSONField(_('text by case'), default=dict, blank=True)
+    fixed_text = models.TextField(_('fixed text'), blank=True, default='')
+    created_at = models.DateTimeField(_('created at'), auto_now_add=True)
+    updated_at = models.DateTimeField(_('updated at'), auto_now=True)
+
+    class Meta:
+        ordering = ['business', 'name']
+        unique_together = [['business', 'internal_id'], ['business', 'name']]
+        verbose_name = _('document field')
+        verbose_name_plural = _('document fields')
+
+    def save(self, *args, **kwargs):
+        self.name = (self.name or '').strip()
+        if not self.internal_id and self.business_id:
+            self.internal_id = _next_internal_id(DocumentField, self.business)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.name} → {self.source}"
+
+
+class DocumentButton(models.Model):
+    """A named group of documents that come out in one click."""
+    business = models.ForeignKey(
+        Business, on_delete=models.CASCADE, related_name='document_buttons', verbose_name=_('business'),
+    )
+    internal_id = models.PositiveIntegerField(_('internal id'), blank=True, null=True)
+    name = models.CharField(_('name'), max_length=200)
+    side = models.CharField(_('used on'), max_length=10, choices=DocumentTemplate.SIDE_CHOICES, default='sale')
+    sort_order = models.IntegerField(_('order'), default=0)
+    templates = models.ManyToManyField(
+        DocumentTemplate, through='DocumentButtonItem', related_name='buttons', blank=True,
+        verbose_name=_('documents'),
+    )
+
+    class Meta:
+        ordering = ['business', 'side', 'sort_order', 'internal_id']
+        unique_together = ['business', 'internal_id']
+        verbose_name = _('document button')
+        verbose_name_plural = _('document buttons')
+
+    def save(self, *args, **kwargs):
+        if not self.internal_id and self.business_id:
+            self.internal_id = _next_internal_id(DocumentButton, self.business)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.name} ({self.business})"
+
+
+class DocumentButtonItem(models.Model):
+    """One document in a button, in order. One document can be in several buttons."""
+    button = models.ForeignKey(
+        DocumentButton, on_delete=models.CASCADE, related_name='items', verbose_name=_('button'),
+    )
+    template = models.ForeignKey(
+        DocumentTemplate, on_delete=models.CASCADE, related_name='button_items', verbose_name=_('document'),
+    )
+    sort_order = models.IntegerField(_('order'), default=0)
+
+    class Meta:
+        ordering = ['button', 'sort_order', 'id']
+        unique_together = ['button', 'template']
+        verbose_name = _('document in button')
+        verbose_name_plural = _('documents in buttons')
+
+    def __str__(self):
+        return f"{self.button.name}: {self.template.name}"
+
+
+class DocumentCountryRegion(models.Model):
+    """Where a car goes when sold to someone from this country: Germany, another EU country or
+    outside the EU (dealer documents, phase 4). The documents window pre-selects it from the buyer.
+
+    Kept in its own table: migration 0081 seeds countries with the real Country model, so a new
+    Country column would break it (the same reason Business gets no new columns).
+    """
+    business = models.ForeignKey(
+        Business, on_delete=models.CASCADE, related_name='document_country_regions', verbose_name=_('business'),
+    )
+    country = models.OneToOneField(
+        'Country', on_delete=models.CASCADE, related_name='document_region', verbose_name=_('country'),
+    )
+    region = models.CharField(_('region'), max_length=20, choices=DocumentTemplate.REGION_CHOICES)
+
+    class Meta:
+        verbose_name = _('country region for documents')
+        verbose_name_plural = _('country regions for documents')
+
+    def __str__(self):
+        return f"{self.country} → {self.region}"
+
+
+class SavedDocument(models.Model):
+    """The first printed PDF of a document for a car, kept unchanged (one per car and document)."""
+    business = models.ForeignKey(
+        Business, on_delete=models.CASCADE, related_name='saved_documents', verbose_name=_('business'),
+    )
+    vehicle = models.ForeignKey(
+        'Vehicle', on_delete=models.CASCADE, related_name='saved_documents', verbose_name=_('vehicle'),
+    )
+    template = models.ForeignKey(
+        DocumentTemplate, on_delete=models.PROTECT, related_name='saved_copies', verbose_name=_('document'),
+    )
+    pdf = models.BinaryField(_('PDF file'))
+    sha256 = models.CharField(_('SHA-256'), max_length=64, blank=True, default='')
+    # Template file + field links for PDF forms, or the private code file for 'code' documents
+    layout_fingerprint = models.CharField(_('layout fingerprint'), max_length=80, blank=True, default='')
+    # Hash of the values that went in (car, people, prices, region)
+    data_fingerprint = models.CharField(_('data fingerprint'), max_length=64, blank=True, default='')
+    region = models.CharField(_('where the car goes'), max_length=20, blank=True, default='')
+    first_printed_at = models.DateTimeField(_('first printed at'), auto_now_add=True)
+    printed_by = models.ForeignKey(
+        'User', on_delete=models.SET_NULL, null=True, blank=True, related_name='+', verbose_name=_('printed by'),
+    )
+
+    class Meta:
+        ordering = ['-first_printed_at']
+        unique_together = ['vehicle', 'template']
+        verbose_name = _('saved document')
+        verbose_name_plural = _('saved documents')
+
+    def __str__(self):
+        return f"{self.template.name} – {self.vehicle}"
