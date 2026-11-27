@@ -57,7 +57,7 @@ This is the **only Django app**. All models, APIs, and views live here.
 
 | File | Purpose | Key Contents |
 |---|---|---|
-| `models.py` | **ALL data models** (1,870+ lines) | `Business`, `Branch`, `User`, `LegalEntity`, `Vehicle`, `Transaction`, `AuthActionRequest`, `ActivityLog`, `KeyNumber`, `SaleInvoiceCounter` (highest invoice number per business), `CashBookSettings` (cash payment method and opening balance per business) + 11 dynamic choice models (`PaymentMethod`, `VehicleType`, `BodyType`, `Make`, `VehicleModel`, `Color`, `FuelType`, `DamageType`, `DoorsChoice`, `TaxPercentage`, `Category`, `Subcategory`, `Currency`) |
+| `models.py` | **ALL data models** (1,870+ lines) | `Business`, `Branch`, `User`, `LegalEntity`, `Vehicle`, `Transaction`, `AuthActionRequest`, `ActivityLog`, `KeyNumber`, `SaleInvoiceCounter` (highest invoice number per business), `CashBookSettings` (cash payment method and opening balance per business), `EInvoice` (issued e-invoices and cancellations; file kept in the database, never changed or deleted) + 11 dynamic choice models (`PaymentMethod`, `VehicleType`, `BodyType`, `Make`, `VehicleModel`, `Color`, `FuelType`, `DamageType`, `DoorsChoice`, `TaxPercentage`, `Category`, `Subcategory`, `Currency`) |
 | `migrations/` | Django migration files | Auto-generated — never edit applied migrations |
 
 #### API Layer (Django Ninja)
@@ -71,6 +71,7 @@ This is the **only Django app**. All models, APIs, and views live here.
 | `settings_api.py` | Business settings, user management, branch management | `/api/settings/` |
 | `activity_logs_api.py` | Activity log retrieval (read-only) | `/api/activity-logs/` |
 | `dashboard_api.py` | Aggregated dashboard KPIs, monthly trends, financial breakdown | `/api/dashboard/` |
+| `einvoice_api.py` | E-invoices for German company buyers: status, draft preview, issue, download, cancel; logic in `einvoice.py` (ZUGFeRD XML via drafthorse, stored in `EInvoice`) | `/api/vehicles/{id}/e-invoices` |
 | `accounting_api.py` | Exports for the tax adviser (VAT overview, sales list, stock list as PDF/CSV) and cash book overview; lists built in `accounting_reports.py` | `/api/accounting/` |
 
 #### Schema / Validation Layer

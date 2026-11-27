@@ -170,7 +170,13 @@ Delivery date: you decided on 27 Nov to keep the old way (item 4); asking the ma
 
 - ~~Exports (3.5) and cash book (3.6).~~ **Built 27 Nov** on the branch `accounting-exports`; see 3.5 and 3.6.
 - ~~Keeping invoices (save each generated PDF on the car).~~ **Dropped 27 Nov (your call):** the manager keeps the signed paper invoices unchanged, which satisfies §14b; the app's PDF is a template he can print as often as he likes, and the app never asks him to confirm or lock anything. The invoice number itself is set by the app and cannot be changed (shown as text in "Sale Details" since 27 Nov; the old input box did nothing).
-- E-invoices for business customers (agreed). Needed from 2027 if he sold more than 800.000 € in 2026, from 2028 for everyone. **Ask him soon:** his 2026 sales. Above 800.000 € the deadline is 1 January 2027. Planned as its own branch; the invoice code is in the private PDF folder and needs one new Python library (your OK first).
+- E-invoices for business customers (agreed). Needed from 2027 if he sold more than 800.000 € in 2026, from 2028 for everyone (his 2026 sales are unknown, so plan for 1 January 2027). **Built 27 Nov on the branch `e-invoices`** (from `approved-items`, not merged; libraries drafthorse + lxml approved by you):
+  - Only for sold cars bought by a **German company**; private buyers keep the normal invoice. The car page shows what is missing (buyer not a company, no VAT ID of your business, …).
+  - "Vorschau": the invoice with a big "ENTWURF", nothing stored. "Endgültig erstellen": a window with buyer, net, VAT, total and a box to tick; then the ZUGFeRD PDF (the normal invoice with the data inside, profile EN 16931, checked against the official schema) is stored **in the database** for good. It can never be changed or deleted, only downloaded.
+  - Mistake: "Stornieren" makes a cancellation invoice (credit note) with a new number; both stay stored; then a new e-invoice can be made (new number).
+  - New "Germany" version of the invoice in the private PDF file (you approved 27 Nov): with VAT it prints what the EU-with-VAT invoice prints; §25a without the tax-free export line. Goes live through your private repo.
+  - Keep the database backups for at least 8 years: the e-invoice files are inside the database.
+  - Not checked: the PDF is not a fully strict PDF/A-3 (its fonts are not embedded). The data inside is what counts legally and passes the schema check; a strict checker may still complain about the PDF part.
 
 ## 5. Before giving it to the dealer
 

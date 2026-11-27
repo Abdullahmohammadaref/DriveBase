@@ -2070,6 +2070,68 @@ class VehicleExpenseEarning(models.Model):
         return f"{self.get_type_display()}: {self.amount} ({self.vehicle_id})"
 
 
+class EInvoice(models.Model):
+    """An issued e-invoice (ZUGFeRD PDF with the invoice data inside) or its cancellation (27 Nov 2026).
+
+    Issued documents must be kept unchanged for 8 years, so a row can never be changed or deleted:
+    a mistake is fixed with a cancellation (kind 'cancellation', a credit note pointing to the invoice)
+    and a new invoice with a new number. The file is kept in the database so it is part of every
+    backup and never reachable through a public media URL.
+    """
+    KIND_CHOICES = [
+        ('invoice', _('Invoice')),
+        ('cancellation', _('Cancellation')),
+    ]
+
+    business = models.ForeignKey(
+        Business, on_delete=models.PROTECT, related_name='e_invoices', verbose_name=_('business'),
+    )
+    vehicle = models.ForeignKey(
+        'Vehicle', on_delete=models.PROTECT, related_name='e_invoices', verbose_name=_('vehicle'),
+    )
+    kind = models.CharField(_('kind'), max_length=20, choices=KIND_CHOICES)
+    number = models.CharField(_('number'), max_length=50)
+    issue_date = models.DateField(_('issue date'))
+    created_at = models.DateTimeField(_('created at'), auto_now_add=True)
+    created_by = models.ForeignKey(
+        'User', on_delete=models.SET_NULL, null=True, blank=True, related_name='+', verbose_name=_('created by'),
+    )
+    buyer_name = models.CharField(_('buyer name'), max_length=200)
+    tax_category = models.CharField(_('tax category'), max_length=2)  # 'S' with VAT, 'E' margin scheme
+    vat_rate = models.DecimalField(_('VAT rate'), max_digits=5, decimal_places=2, null=True, blank=True)
+    net_amount = models.DecimalField(_('net amount'), max_digits=12, decimal_places=2)
+    vat_amount = models.DecimalField(_('VAT amount'), max_digits=12, decimal_places=2)
+    gross_amount = models.DecimalField(_('gross amount'), max_digits=12, decimal_places=2)
+    cancels = models.OneToOneField(
+        'self', on_delete=models.PROTECT, null=True, blank=True, related_name='cancelled_by',
+        verbose_name=_('cancels'),
+    )
+    reason = models.TextField(_('reason'), blank=True, default='')
+    pdf = models.BinaryField(_('PDF file'))
+    sha256 = models.CharField(_('SHA-256'), max_length=64)
+
+    class Meta:
+        ordering = ['created_at']
+        unique_together = ['business', 'number']
+        verbose_name = _('e-invoice')
+        verbose_name_plural = _('e-invoices')
+
+    def save(self, *args, **kwargs):
+        if self.pk and EInvoice.objects.filter(pk=self.pk).exists():
+            raise ValueError("An issued e-invoice cannot be changed. Cancel it and issue a new one.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("An issued e-invoice cannot be deleted. Cancel it instead.")
+
+    @property
+    def is_cancelled(self):
+        return self.kind == 'invoice' and hasattr(self, 'cancelled_by')
+
+    def __str__(self):
+        return f"{self.get_kind_display()} {self.number}"
+
+
 class AuthActionRequest(models.Model):
     """
     Universal model for cross-device authentication actions.

@@ -11,6 +11,7 @@ import { VehicleImageUpload } from "./VehicleImageUpload"
 import { FinancialMetricsStrip, KpiModal, type KpiItem } from "./FinancialMetricsStrip"
 import { VehiclePipeline } from "./VehiclePipeline"
 import { VehicleExpensesEarningsCard } from "./VehicleExpensesEarningsCard"
+import { EInvoicePanel } from "./EInvoicePanel"
 import { AutoSaveToast } from "@/components/AutoSaveIndicator"
 import { RecordNavigation } from "@/components/RecordNavigation"
 import { useTransactions } from "@/hooks/useTransactions"
@@ -1852,6 +1853,11 @@ export function VehicleForm({
                                     />
                                 </FieldWrapper>
                             </div>
+
+                            {/* E-invoice for German company buyers (27 Nov 2026) */}
+                            {isEditing && vehicle?.internal_id && (
+                                <EInvoicePanel vehicleInternalId={vehicle.internal_id} />
+                            )}
                         </section>
                     )}
                 </div>
