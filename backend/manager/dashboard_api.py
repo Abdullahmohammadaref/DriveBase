@@ -74,6 +74,35 @@ class FinancialBreakdownSchema(Schema):
     gross_difference: float = 0
 
 
+class StockCapitalSchema(Schema):
+    """Money tied up in unsold cars: buy price plus repairs so far (27 Nov 2026)."""
+    vehicle_count: int = 0
+    net: float = 0
+    gross: float = 0
+
+
+class OverdueVehicleSchema(Schema):
+    internal_id: int
+    name: str
+    days_on_stock: int
+    cost_net: float = 0
+
+
+class OverdueSchema(Schema):
+    """Unsold cars older than the business's target days on stock."""
+    target_days: int
+    count: int = 0
+    cost_net: float = 0
+    vehicles: list[OverdueVehicleSchema] = []
+
+
+class MonthSummarySchema(Schema):
+    month: str  # "YYYY-MM"
+    vehicles_sold: int = 0
+    revenue: float = 0
+    profit: float = 0
+
+
 class DashboardResponseSchema(Schema):
     # Inventory
     total_vehicles: int = 0
@@ -104,6 +133,12 @@ class DashboardResponseSchema(Schema):
     # Transaction summary
     total_transactions: int = 0
     total_transaction_expenses: float = 0
+
+    # 27 Nov 2026 (NEXT-STEPS 3.7): stock and this month vs last month
+    stock_capital: Optional[StockCapitalSchema] = None
+    overdue: Optional[OverdueSchema] = None
+    this_month: Optional[MonthSummarySchema] = None
+    last_month: Optional[MonthSummarySchema] = None
 
 
 # =============================================================================
@@ -315,6 +350,55 @@ def get_dashboard(request):
         else:
             monthly_trend.append(MonthlyDataPointSchema(month=key))
 
+    # This month vs last month, from the same numbers as the trend
+    this_key = f"{today.year:04d}-{today.month:02d}"
+    last_year, last_month_no = (today.year, today.month - 1) if today.month > 1 else (today.year - 1, 12)
+    last_key = f"{last_year:04d}-{last_month_no:02d}"
+
+    def month_summary(key):
+        point = monthly_data.get(key)
+        if not point:
+            return MonthSummarySchema(month=key)
+        return MonthSummarySchema(month=key, vehicles_sold=point["vehicles_sold"],
+                                  revenue=round(point["revenue"], 2), profit=round(point["profit"], 2))
+
+    this_month = month_summary(this_key)
+    last_month = month_summary(last_key)
+
+    # ── Stock: money tied up and cars over the target days ──
+    # Cost so far = buy price (without VAT for the net figure) + expenses - earnings on the car
+    stock_cars = vehicles_qs.exclude(status__in=["sold", "inactive"]).select_related(
+        "buy_tax", "make", "model", "body_type"
+    ).prefetch_related(entries_prefetch)
+    target_days = int(business.target_days_on_stock or 0)
+    stock_net = Decimal("0")
+    stock_gross = Decimal("0")
+    overdue_list = []
+    for v in stock_cars:
+        extras_net, extras_gross = _extras(v)
+        cost_net = Decimal(str(v.buy_price_net or 0)) - Decimal(str(extras_net))
+        cost_gross = Decimal(str(v.buy_price or 0)) - Decimal(str(extras_gross))
+        stock_net += cost_net
+        stock_gross += cost_gross
+        if v.buy_date and target_days:
+            days = max(0, (today - v.buy_date).days)
+            if days > target_days:
+                overdue_list.append((days, v, cost_net))
+    overdue_list.sort(key=lambda item: item[0], reverse=True)
+    stock_capital = StockCapitalSchema(
+        vehicle_count=len(stock_cars), net=float(round(stock_net, 2)), gross=float(round(stock_gross, 2)),
+    )
+    overdue = OverdueSchema(
+        target_days=target_days,
+        count=len(overdue_list),
+        cost_net=float(round(sum((c for _, _, c in overdue_list), Decimal("0")), 2)),
+        vehicles=[
+            OverdueVehicleSchema(internal_id=v.internal_id, name=str(v), days_on_stock=days,
+                                 cost_net=float(round(cost, 2)))
+            for days, v, cost in overdue_list[:8]
+        ],
+    )
+
     # Remove duplicate months (keep last occurrence)
     seen = set()
     unique_trend = []
@@ -389,4 +473,8 @@ def get_dashboard(request):
         financial_breakdown=financial_breakdown,
         total_transactions=total_transactions,
         total_transaction_expenses=round(_safe_float(txn_expense_total), 2),
+        stock_capital=stock_capital,
+        overdue=overdue,
+        this_month=this_month,
+        last_month=last_month,
     )

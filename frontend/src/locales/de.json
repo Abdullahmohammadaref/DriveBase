@@ -1187,7 +1187,17 @@
         "highest": "Höchster",
         "lowest": "Niedrigster",
         "avgProfit": "Ø Ertrag",
-        "topPerformers": "Top-Fahrzeuge (Ertrag)"
+        "topPerformers": "Top-Fahrzeuge (Ertrag)",
+        "stockCapital": "Kapital im Bestand",
+        "stockCapitalSub": "{{count}} Fahrzeuge · brutto {{gross}}",
+        "overdue": "Länger als {{days}} Tage im Bestand",
+        "overdueSub": "Kapital darin: {{amount}}",
+        "overdueList": "Älteste Fahrzeuge über {{days}} Tagen",
+        "daysCount": "{{count}} Tage",
+        "thisMonth": "Gewinn diesen Monat",
+        "monthSold": "{{count}} verkauft",
+        "lastMonthLine": "Vormonat {{profit}} ({{count}})",
+        "vsLastMonth": "zum Vormonat"
     },
     "businessSettings": {
         "title": "Firmeneinstellungen",
