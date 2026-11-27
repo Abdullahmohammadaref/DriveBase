@@ -553,7 +553,7 @@ The ContractModal (`components/vehicles/ContractModal.tsx`) handles the onboardi
 2. EU vs Outside EU (for sale)
 3. Document type (sale contract / receipt / binding order)
 
-Each choice maps to a specific endpoint in `vehicle_api.py`. When multiple PDFs need to be generated, they currently open in separate browser tabs (`window.open(url)`).
+Each choice maps to a specific endpoint in `api.py`. When multiple PDFs need to be generated, they currently open in separate browser tabs (`window.open(url)`).
 
 ⚠️ **Known risk:** Multiple `window.open()` calls are blocked by popup blockers. A server-side merge or in-app PDF viewer is the correct long-term solution. Do not add more `window.open()` calls without addressing this.
 

@@ -152,7 +152,7 @@ drivebase/
 ├── .agentrules              # AI agent rules
 ├── .agents/skills/          # 65+ AI skill packs
 ├── README.md                # ← You are here
-├── schema.prisma            # Prisma data model reference
+├── schema.prisma            # Prisma data model reference (local, partial)
 ├── PROJECT_MAP.md           # Full file-level project map
 │
 ├── backend/                 # Django backend
@@ -165,7 +165,8 @@ drivebase/
 │   │   ├── transaction_api.py # Transaction CRUD API
 │   │   ├── settings_api.py  # Business settings API
 │   │   ├── schemas.py       # Pydantic schemas
-│   │   ├── views.py         # PDF generators (legacy)
+│   │   ├── pdf_generators/  # PDF generators (private, gitignored)
+│   │   ├── views.py         # Legacy views
 │   │   └── tests/           # Test suite (API, models, security)
 │   ├── locale/              # Backend translations (.po/.mo)
 │   ├── static/              # Global static assets (fonts, etc.)
@@ -195,7 +196,7 @@ drivebase/
 
 ### Prerequisites
 
-- **Python 3.10+**
+- **Python 3.12** (matches the production Docker image)
 - **Node.js 18+** and **npm**
 - **Git**
 
@@ -206,11 +207,11 @@ drivebase/
 cd backend
 
 # 2. Create and activate a virtual environment
-python -m venv ../drivebase_venv
+python -m venv ../acar_venv
 # Windows:
-..\drivebase_venv\Scripts\activate
+..\acar_venv\Scripts\activate
 # macOS/Linux:
-source ../drivebase_venv/bin/activate
+source ../acar_venv/bin/activate
 
 # 3. Install Python dependencies
 pip install -r requirements.txt
@@ -306,7 +307,7 @@ Both flows use CSRF-protected session authentication. The React frontend reads t
 
 ## Data Model
 
-> Full schema: [`schema.prisma`](./schema.prisma)
+> Source of truth: [`backend/manager/models.py`](./backend/manager/models.py). The local `schema.prisma` copy is gitignored and incomplete.
 > File map: [`PROJECT_MAP.md`](./PROJECT_MAP.md)
 
 ### Entity Relationship Overview
@@ -362,7 +363,7 @@ Business (tenant root)
 
 ## PDF Generation
 
-All PDF documents are generated server-side using **ReportLab**. Generators live in `backend/manager/views.py` (legacy) with shared utilities in `pdf_helpers.py`.
+All PDF documents are generated server-side using **ReportLab**. Generators live in `backend/manager/pdf_generators/` with shared utilities in `pdf_helpers.py`. The generator files are confidential: they are gitignored here and deployed from a separate private repository.
 
 Key features:
 - Business logo, address, bank details, tax IDs in header
@@ -377,8 +378,8 @@ The application is containerized and configured for automated deployment:
 
 - **Environment**: Oracle Cloud VM
 - **Containerization**: Docker (Python 3.12 image)
-- **Web Server**: Nginx handles reverse proxying to the backend API, serves React static files from `/frontend/dist`, and manages SSL termination.
-- **CI/CD**: A GitHub Actions workflow (`.github/workflows/deploy.yml`) automatically builds the frontend, synchronizes code to the production server, and restarts the Docker containers upon pushing to the `master` branch.
+- **Web Server**: Nginx handles reverse proxying to the backend API, serves the React build from `staticfiles/dist`, and manages SSL termination.
+- **CI/CD**: Pushing to `master` deploys to production (`.github/workflows/deploy.yml`, including server migrations), and pushing a `v*` tag publishes a desktop release. The workflow builds the frontend, copies it to the server, pulls both repositories, and restarts the Docker containers.
 
 ---
 
@@ -416,10 +417,10 @@ This project includes AI agent tooling for assisted development:
 | `AGENTS.md` | Root agent guidelines pointing to `GEMINI.md` + GitNexus Code Intelligence |
 | `.agentrules` | Mandatory rules for all AI agents (pre-work context loading, coding conventions, security constraints) |
 | `.agents/skills/` | 65+ skill packs covering Django, React, TypeScript, API design, testing, security, i18n, and more |
-| `schema.prisma` | Prisma-format data model reference for agents to understand the data layer |
+| `schema.prisma` | Partial Prisma-format data model reference (local only; `models.py` is authoritative) |
 | `PROJECT_MAP.md` | File-level codebase map for agents to navigate the project |
 
-**Rule 0:** Before any code change, agents MUST read `GEMINI.md`, `schema.prisma`, `PROJECT_MAP.md`, and relevant skills.
+**Rule 0:** Before any code change, agents MUST read `GEMINI.md`, `backend/manager/models.py`, `PROJECT_MAP.md`, and relevant skills.
 
 ---
 

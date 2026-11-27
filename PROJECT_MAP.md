@@ -1,8 +1,8 @@
 # 🗺️ DriveBase — Project Map
 
-> **Last updated:** 2026-08-19
+> **Last updated:** 2026-11-25 (data model, PDF and deployment entries only)
 > This file maps every module and file in the codebase. Read this before making changes.
-> For data model details, see [`schema.prisma`](./schema.prisma).
+> For data model details, see [`models.py`](./backend/manager/models.py).
 > For project overview, see [`README.md`](./README.md).
 
 ---
@@ -17,7 +17,7 @@ drivebase/
 ├── .agents/skills/          # 65+ AI skill packs for guided development
 ├── .agents/scratch/         # Isolated workspace for temporary agent scripts
 ├── README.md                # Project overview, setup, API docs
-├── schema.prisma            # Prisma data model (mirrors Django models 1:1)
+├── schema.prisma            # Partial Prisma reference (local, gitignored)
 ├── PROJECT_MAP.md           # ← You are here
 ├── docs-plan_tax_liability_breakeven_cleanup.md # Tax Liability, Dynamic Break-Even, Holding Cost Cleanup docs
 ├── docs-fixes-and-new-field.md  # Documentation for Key Number management and Choices stability fixes
@@ -27,10 +27,10 @@ drivebase/
 ├── docs-edit_vehicle_cogs_profit_fix.md # Edit vehicle COGS sign fix + Gross/Net/Total Profit formula restructuring
 ├── docs-deployment.md       # Documentation for deployment infrastructure
 ├── .gitignore
-├── Dockerfile               # Production Django container (Python 3.11-slim + Gunicorn)
+├── Dockerfile               # Production Django container (Python 3.12-slim + Gunicorn)
 ├── docker-compose.yml       # Django + Nginx orchestration
 ├── nginx/nginx.conf         # Reverse proxy, SSL, static/media serving, SPA fallback
-├── .github/workflows/deploy.yml  # CI/CD — auto-deploy on push to main
+├── .github/workflows/deploy.yml  # CI/CD — auto-deploy to production on push to master
 ├── scripts/backup.sh        # Daily SQLite + media backup with 7-day rotation
 ├── backend/                 # Django backend (Python)
 └── frontend/                # React SPA (TypeScript)
@@ -57,7 +57,7 @@ This is the **only Django app**. All models, APIs, and views live here.
 
 | File | Purpose | Key Contents |
 |---|---|---|
-| `models.py` | **ALL data models** (1,870+ lines) | `Business`, `Branch`, `User`, `LegalEntity`, `Vehicle`, `Transaction`, `AuthActionRequest`, `ActivityLog`, `KeyNumber` + 11 dynamic choice models (`PaymentMethod`, `VehicleType`, `BodyType`, `Make`, `VehicleModel`, `Color`, `FuelType`, `DamageType`, `DoorsChoice`, `TaxPercentage`, `Category`, `Subcategory`, `Currency`) |
+| `models.py` | **ALL data models** (1,870+ lines) | `Business`, `Branch`, `User`, `LegalEntity`, `Vehicle`, `Transaction`, `AuthActionRequest`, `ActivityLog`, `KeyNumber`, `SaleInvoiceCounter` (highest invoice number per business) + 11 dynamic choice models (`PaymentMethod`, `VehicleType`, `BodyType`, `Make`, `VehicleModel`, `Color`, `FuelType`, `DamageType`, `DoorsChoice`, `TaxPercentage`, `Category`, `Subcategory`, `Currency`) |
 | `migrations/` | Django migration files | Auto-generated — never edit applied migrations |
 
 #### API Layer (Django Ninja)
@@ -83,8 +83,10 @@ This is the **only Django app**. All models, APIs, and views live here.
 
 | File | Purpose |
 |---|---|
-| `views.py` | **Legacy views** — contains all PDF generators (~320 KB). Generates: Kaufvertrag, Verbindliche Bestellung, Verkaufvertrag, Quittung, Identitätsprüfung, Transaktionsbeleg |
-| `pdf_helpers.py` | Shared PDF utility functions (fonts, header/footer, page layout) |
+| `pdf_generators/vehicle_pdfs.py` | Vehicle PDF generators (private, gitignored) |
+| `pdf_generators/transaction_pdfs.py` | Transaction PDF generators (private, gitignored) |
+| `views.py` | **Legacy views** — imports the generators; called by the PDF endpoints in `api.py` |
+| `pdf_helpers.py` | Compatibility helpers that adapt model fields for the PDF generators |
 
 #### Authentication
 
@@ -316,7 +318,7 @@ This is the **only Django app**. All models, APIs, and views live here.
 
 | File | Purpose |
 |---|---|
-| `Dockerfile` | Python 3.11-slim container — installs system deps (Pillow, ReportLab), pip deps, copies backend, runs Gunicorn on port 8000 |
+| `Dockerfile` | Python 3.12-slim container — installs system deps (Pillow, ReportLab), pip deps, copies backend, runs Gunicorn on port 8000 |
 | `docker-compose.yml` | Orchestrates `django` (Gunicorn) + `nginx` (reverse proxy) services with volume mounts for DB, media, locale, SSL certs |
 
 ### Nginx
@@ -336,7 +338,7 @@ This is the **only Django app**. All models, APIs, and views live here.
 
 | File | Purpose |
 |---|---|
-| `.github/workflows/deploy.yml` | GitHub Actions — on push to `main`: SSH into server, pull both repos, build React, rebuild Docker, migrate, collectstatic |
+| `.github/workflows/deploy.yml` | GitHub Actions — on push to `master`: build React, copy it to the server, pull both repos, rebuild the Docker image if dependencies changed, migrate, restart, collectstatic |
 
 ### Backup
 
@@ -348,7 +350,7 @@ This is the **only Django app**. All models, APIs, and views live here.
 
 ## Data Model Summary
 
-> Full schema is in [`schema.prisma`](./schema.prisma). Here is the entity overview:
+> Full schema is in [`models.py`](./backend/manager/models.py). Here is a partial entity overview:
 
 ### Core Entities
 

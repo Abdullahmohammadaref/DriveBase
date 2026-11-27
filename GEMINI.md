@@ -28,7 +28,7 @@ All AI-related configurations, specifications, skills, and references are struct
 | Resource | Path | Description | Access Rule |
 | :--- | :--- | :--- | :--- |
 | **Mandatory Agent Rules** | [`.agentrules`](./.agentrules) | 336-line law governing code quality, safety, and constraints | **MANDATORY** (Read before work) |
-| **Data Model Reference** | [`schema.prisma`](./schema.prisma) | Prisma data model mirroring Django ORM 1:1 | **MANDATORY** (Read before schema changes) |
+| **Data Model Reference** | [`backend/manager/models.py`](./backend/manager/models.py) | Source of truth for the data model. [`schema.prisma`](./schema.prisma) is a gitignored, partial reference copy (missing `MobileDeSettings`, `Country`, `City`, `KeyNumber`, `VehicleListingImage`, `VehicleExpenseEarning`) | **MANDATORY** (Read before schema changes) |
 | **Codebase Map** | [`PROJECT_MAP.md`](./PROJECT_MAP.md) | File-level map of every module, route, and component | **MANDATORY** (Read before file navigation) |
 | **Developer Guide** | [`.agents/developer_guide.md`](./.agents/developer_guide.md) | Detailed technical stack, patterns, and component rules | **MANDATORY** reference |
 | **Product & Personas** | [`.agents/idea.md`](./.agents/idea.md) | Product vision, user workflows, and business rules | **MANDATORY** domain reference |
@@ -48,7 +48,7 @@ All AI-related configurations, specifications, skills, and references are struct
 1. **🔒 Rule 0 — Pre-Work Context Loading:**
    Before proposing any plan or writing code, read:
    1. [`README.md`](./README.md)
-   2. [`schema.prisma`](./schema.prisma)
+   2. [`backend/manager/models.py`](./backend/manager/models.py) (relevant models; `schema.prisma` is outdated)
    3. [`PROJECT_MAP.md`](./PROJECT_MAP.md)
    4. Relevant skills in [`.agents/skills/`](./.agents/skills/)
    5. Prior conversation artifacts.
@@ -71,8 +71,11 @@ All AI-related configurations, specifications, skills, and references are struct
    DriveBase produces 6 German legal documents: Kaufvertrag, Verbindliche Bestellung, Verkaufvertrag, Quittung, Identitätsprüfung, and Transaktionsbeleg. Never modify PDF layout or coordinates without explicit approval. Number-to-words conversion must use `num2words` with the German language setting.
 
 6. **🧪 Verification Before Completion:**
-   - Backend tests must pass: `python manage.py test manager.tests` (using `drivebase_venv` or active venv).
+   - Backend tests must pass: `python manage.py test manager.tests` (using `acar_venv` at the repository root).
    - Frontend TypeScript must build cleanly: `npm run build` in `frontend/`.
+
+7. **🚀 Pushing Deploys:**
+   Pushing to `master` deploys to production (`.github/workflows/deploy.yml`, including server migrations), and pushing a `v*` tag publishes a desktop release. Never commit or push unless the user asks.
 
 ---
 
@@ -98,7 +101,7 @@ Task Intent
 | Engine | Primary Scope | MCP Tools | CLI Update Command | Auto-Update Behavior |
 | :--- | :--- | :--- | :--- | :--- |
 | **CodeGraph** (`.codegraph/`) | **Daily Implementation Workhorse:** Verbatim source retrieval, exact line numbers, cross-file dynamic hops. | `codegraph_explore` | `codegraph sync` | Incremental via `codegraph sync` (or background daemon) |
-| **GitNexus** (`.gitnexus/`) | **Refactoring & Blast Radius Gate:** Upstream/downstream callers, execution flow impact, pre-commit diff checks. | `gitnexus_impact`, `gitnexus_detect_changes`, `gitnexus_query`, `gitnexus_context` | `npx gitnexus analyze` | On-demand / Manual refresh |
+| **GitNexus** (`.gitnexus/`) | **Refactoring & Blast Radius Gate:** Upstream/downstream callers, execution flow impact, pre-commit diff checks. | `gitnexus_impact`, `gitnexus_detect_changes`, `gitnexus_query`, `gitnexus_context` | `npx gitnexus analyze --index-only` | On-demand / Manual refresh |
 | **Graphify** (`graphify-out/`) | **Architectural Auditor:** High-level module dependencies, god nodes, circular coupling, PR package triage. | `query_graph`, `god_nodes`, `get_community`, `get_neighbors`, `get_pr_impact` | `python -m graphify update .` | On-demand / Manual refresh |
 
 ### 4.2 Mandatory Anti-Duplication Laws
@@ -110,7 +113,7 @@ Task Intent
 Whenever you interact with any code intelligence engine, you **MUST follow the bookend sync cycle**:
 1. **At the Start (Before Querying):** If you decide to query a graph tool, run its refresh command first and wait for completion before relying on the index:
    - **CodeGraph:** `codegraph sync`
-   - **GitNexus:** `npx gitnexus analyze --skip-agents-md --skip-skills`
+   - **GitNexus:** `npx gitnexus analyze --index-only`
    - **Graphify:** `python -m graphify update .`
 2. **At the End (After Modifying Code):** After finishing all code modifications and before completing the turn or running confirmation tests, run the refresh command again so the knowledge graph is 100% synchronized with the newly modified codebase.
 

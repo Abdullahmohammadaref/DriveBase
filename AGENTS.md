@@ -6,6 +6,7 @@
 Please see:
 - [**`GEMINI.md`**](./GEMINI.md) — Master repository entrypoint, tech stack overview, domain rules, and skill routing.
 - [**`.agentrules`**](./.agentrules) — Mandatory agent laws, tenant isolation requirements, and coding standards.
+- **Deploy warning:** Pushing to `master` deploys to production (`.github/workflows/deploy.yml`, including server migrations), and pushing a `v*` tag publishes a desktop release. Never commit or push unless the user asks.
 - [**`.agents/developer_guide.md`**](./.agents/developer_guide.md) — Detailed technical stack and component architecture.
 - [**`.agents/idea.md`**](./.agents/idea.md) — Product vision, user personas, and Access-like UX benchmarks.
 - [**`PROJECT_MAP.md`**](./PROJECT_MAP.md) — File-level map of the codebase.
@@ -17,7 +18,7 @@ Please see:
 
 This project is indexed by GitNexus as **drivebase** (4449 symbols, 7598 relationships, 118 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
 
-> If any GitNexus tool warns the index is stale, run `npx gitnexus analyze` in terminal first.
+> If any GitNexus tool warns the index is stale, run `npx gitnexus analyze --index-only` in terminal first.
 
 ## Tri-Engine Dispatch & Always Do
 
@@ -31,12 +32,12 @@ This project is indexed by GitNexus as **drivebase** (4449 symbols, 7598 relatio
 
 ## Mandatory Bookend Sync Protocol
 Whenever using an intelligence tool:
-1. **Before Querying:** Run the tool's update command (`codegraph sync`, `npx gitnexus analyze`, or `python -m graphify update .`) and wait for it to finish before inspecting the graph. Never use a stale index.
+1. **Before Querying:** Run the tool's update command (`codegraph sync`, `npx gitnexus analyze --index-only`, or `python -m graphify update .`) and wait for it to finish before inspecting the graph. Never use a stale index.
 2. **After Finishing Task:** Re-run the update command after completing code edits so the knowledge graph is fully up-to-date for testing and future tasks.
 
 ## Never Do
 
-- NEVER edit a function, class, or method without first running `gitnexus_impact` on it.
+- NEVER edit a shared model, base class, or widely used function without first running `gitnexus_impact` on it.
 - NEVER ignore HIGH or CRITICAL risk warnings from impact analysis.
 - NEVER rename symbols with find-and-replace — use `gitnexus_rename` which understands the call graph.
 - NEVER commit changes without running `gitnexus_detect_changes()` to check affected scope.

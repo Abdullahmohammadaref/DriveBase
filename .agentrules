@@ -14,7 +14,7 @@
 # you MUST read and internalize the following files IN THIS ORDER:
 #
 # 1. README.md              — Project overview, tech stack, architecture
-# 2. schema.prisma          — Complete data model reference (all entities & relations)
+# 2. backend/manager/models.py — Data model source of truth (schema.prisma is a partial copy)
 # 3. PROJECT_MAP.md         — File-level map of the codebase and module boundaries
 # 4. .agents/skills/        — Scan available skills for the current task (see §2)
 # 5. Relevant artifacts     — Check conversation artifacts for prior decisions
@@ -167,7 +167,7 @@
 # - Schemas live in schemas.py or domain-specific schema files (e.g., transaction_schemas.py)
 # - Use Pydantic models for request/response validation
 # - API routes are registered in drivebase/urls.py via api.add_router()
-# - Legacy views.py is maintained for PDF generation only — do NOT add new view logic there
+# - Legacy views.py only wires up PDF generation — do NOT add new view logic there
 
 ## 3.2 Models
 # - All models live in manager/models.py
@@ -271,7 +271,8 @@
 
 ## 6.1 General rules
 # - All PDFs use ReportLab
-# - PDF generators live in backend/manager/views.py (legacy) and pdf_helpers.py
+# - PDF generators live in backend/manager/pdf_generators/ (confidential, gitignored,
+#   deployed from a separate private repo); shared helpers in pdf_helpers.py
 # - German number-to-words via num2words library
 # - PDFs include: business logo, full address, bank details, tax IDs
 # - Never change existing PDF layout without explicit user approval
@@ -315,6 +316,8 @@
 # - Write clear, descriptive commit messages
 # - One logical change per commit
 # - Never force-push to shared branches
+# - Pushing to master DEPLOYS TO PRODUCTION (including server migrations); pushing a
+#   v* tag publishes a desktop release. Never commit or push unless the user asks.
 
 
 # ============================================================================
@@ -365,7 +368,7 @@
 #      FIRST and wait for it to finish before querying or inspecting the graph.
 #      Never make decisions or write code based on a stale graph.
 #      • CodeGraph:  run `codegraph sync`
-#      • GitNexus:   run `npx gitnexus analyze --skip-agents-md --skip-skills`
+#      • GitNexus:   run `npx gitnexus analyze --index-only`
 #      • Graphify:   run `python -m graphify update .`
 #
 # 2. AT THE END (After completing code modifications):
