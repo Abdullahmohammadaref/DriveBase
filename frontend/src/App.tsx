@@ -27,6 +27,7 @@ import UserSettingsPage from "@/pages/UserSettingsPage"
 import ChoicesManagementPage from "@/pages/ChoicesManagementPage"
 import { LegalEntitiesPage } from "@/pages/LegalEntitiesPage"
 import { ActivityLogsPage } from "@/pages/ActivityLogsPage"
+import { AccountingPage } from "@/pages/AccountingPage"
 import { SUPPORTED_LOCALES, DEFAULT_LOCALE, type SupportedLocale } from "@/lib/i18n"
 import { ScrollToTop } from "@/components/ScrollToTop"
 import { DesktopErrorBoundary } from "@/components/desktop/DesktopErrorBoundary"
@@ -144,6 +145,9 @@ function AppRoutes() {
           {/* Activity Logs */}
           <Route path="activity-logs" element={<ActivityLogsPage />} />
 
+          {/* Accounting exports and cash book */}
+          <Route path="accounting" element={<AccountingPage />} />
+
           {/* Unknown page inside the app -> start page (vehicles) */}
           <Route path="*" element={<HomeRedirect />} />
         </Route>
@@ -181,6 +185,9 @@ function AppRoutes() {
 
           {/* Activity Logs */}
           <Route path="activity-logs" element={<ActivityLogsPage />} />
+
+          {/* Accounting exports and cash book */}
+          <Route path="accounting" element={<AccountingPage />} />
 
           {/* Unknown page inside the app -> start page (vehicles) */}
           <Route path="*" element={<HomeRedirect />} />

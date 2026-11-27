@@ -34,6 +34,7 @@ from manager.settings_api import settings_router
 from manager.activity_logs_api import router as activity_logs_router
 from manager.dashboard_api import dashboard_router
 from manager.sync_api import sync_router
+from manager.accounting_api import router as accounting_router
 
 
 # Standalone CSRF view with ensure_csrf_cookie decorator
@@ -155,6 +156,7 @@ api.add_router("/settings", settings_router)
 api.add_router("/activity-logs", activity_logs_router)
 api.add_router("/", dashboard_router)
 api.add_router("/sync", sync_router)
+api.add_router("/accounting", accounting_router)
 
 urlpatterns = [
     # CSRF endpoint - MUST be outside NinjaAPI to use ensure_csrf_cookie

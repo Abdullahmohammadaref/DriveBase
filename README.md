@@ -163,6 +163,7 @@ drivebase/
 │   │   ├── auth_api.py      # Authentication API
 │   │   ├── vehicle_api.py   # Vehicle CRUD API
 │   │   ├── transaction_api.py # Transaction CRUD API
+│   │   ├── accounting_api.py # Tax adviser exports + cash book
 │   │   ├── settings_api.py  # Business settings API
 │   │   ├── schemas.py       # Pydantic schemas
 │   │   ├── pdf_generators/  # PDF generators (private, gitignored)
@@ -275,6 +276,7 @@ The REST API is built with **Django Ninja** and mounted at `/api/`. All endpoint
 | `/api/transactions/` | `transaction_api.py` | Transaction CRUD, financial summaries, CSV import |
 | `/api/settings/` | `settings_api.py` | Business settings, user management, branches |
 | `/api/activity-logs/` | `activity_logs_api.py` | Activity log retrieval |
+| `/api/accounting/` | `accounting_api.py` | VAT overview, sales list, stock list (PDF/CSV), cash book overview |
 | `/api/` | `api.py` | Legal entities, dynamic choices, PDF generation |
 
 Interactive docs available at **http://localhost:8000/api/docs**

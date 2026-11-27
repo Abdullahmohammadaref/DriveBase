@@ -2,6 +2,8 @@
 
 Updated 26 November 2026. **Done on this PC, not committed or live yet:** the whole fix-now list, items 1–25, and the agreed decisions in section 2 (built 26 Nov). The documents and the export PDF go live through your private repo (copy `vehicle_pdfs.py` and `transaction_pdfs.py` from `backend/manager/pdf_generators/` there); the screen fixes go live when you commit and push this repo. Everything else is not changed yet.
 
+**27 Nov:** all of the above is saved as 2 commits on the branch `numbers-audit-fixes` (not pushed, master unchanged). The exports (3.5) and the cash book (3.6) are built on the branch `accounting-exports`, not committed yet. Backup of the database and the private PDF files from before: `.agents/scratch/backup_2026-11-27_before_exports/`.
+
 Three lists:
 1. **Fix now**: you just say "go".
 2. **Decisions**: most are agreed; five need one word from you.
@@ -150,21 +152,23 @@ Not your yes, ask the manager: which invoice versions show the delivery date (se
 | 3.1 | He types **gross** prices. Repair costs never affected his business numbers in Access | **EU invoice: fixed 26 Nov (you said "fix it")**, in the private PDF file, so deploy it from your private repo. Only the EU invoice with a taxed car changed, only its numbers, not its lines or layout. Before: Preis 19.990 + MwSt 1.999 = Gesamtpreis 21.989. Now: Preis 16.798,32 + zzgl. 19 % MwSt 3.191,68 = Gesamtpreis 19.990, same as the agreement. Margin-tax and tax-free invoices are unchanged. **Buy contract: fixed 26 Nov** (private PDF file too): the total is now the typed buy price (20.000), the first line its net part (16.806,72); before it showed 23.800. **Also fixed 26 Nov:** the old sale-contract PDF (private file; total = typed sale price, check A15) and the "price after tax" and "tax amount" numbers the server sends (in this repo, `models.py`; check B4; 2 project tests changed to match). Repairs never appear on any document. **Profit on screen:** **Answered 26 Nov: repairs in** (you: "if he buys a car for 3000 and fixes it for 500 and sells it for 4000 then he actually bought the car for 3500"), counted without VAT. Not built yet; see `.agents/artifacts/vehicle-expenses-earnings-proposal/proposal.md` |
 | 3.2 | You asked whether all samples show §25a | No. The printed samples are one case (German business buyer, §25a). Your Miro notes show three more: German sale with VAT added, EU sale without tax, outside-EU sale without tax. The app already picks the wording from the car's tax rate and the EU / outside-EU button, so we follow your Miro notes |
 | 3.3 / 3.4 | Why care about Access? | Not about how Access is built: only to copy what his printed invoices say. Your notes show the two outside-EU variants the other way round to the app, so we swap them to match your notes. Original files for the other cases would only help to compare fine print; not needed now |
-| 3.5 | Month-end / year-end: decide for him | Suggestion: (a) monthly transactions export with net, VAT, gross columns and totals per tax rate, for the VAT return; (b) sales list with invoice numbers per month; (c) stock list on 31 December with buy prices. PDF to read plus Excel/CSV for the tax adviser. Adjust after his feedback |
-| 3.6 | Yes, some payments are cash | Later: a cash book view (cash in and out per day with a running balance). German rules expect daily cash records when cash is taken |
+| 3.5 | Month-end / year-end: decide for him | **Built 27 Nov** (branch `accounting-exports`), new page "Buchhaltung": pick a month, quarter or year, then (a) VAT overview of the bank rows: net, VAT, gross per row and totals per tax rate; (b) sales list with invoice numbers, VAT on the margin where the car was bought without VAT; (c) stock list on the last day of the period, at buy price. Each as PDF and CSV (opens in Excel). Rows without a tax rate are listed as their own group and the PDF says how many. Adjust after his feedback |
+| 3.6 | Yes, some payments are cash | **Built 27 Nov** (same branch, same page, tab "Kassenbuch"): cash rows per day with a running balance. He picks which payment method is cash (guessed from the name, e.g. "Barzahlung") and types the cash in the till on a start date once. Days below zero are shown in red. Marked as an overview, not the strict unchangeable cash book |
 | 3.7 | Decide useful numbers for him | Dashboard suggestion: money tied up in stock (at buy price), cars older than the target days, sold cars and profit this month vs last month, average days to sell, 12-month trend |
 | 3.8 | Follow the samples | Keep the identity check as in Access. Things you may want to tell him yourself: the "not a politically exposed person" box is pre-ticked (the customer should tick it), page 2 mentions a transport certificate that a German sale does not have, his Access e-mail address is cut off, and several typos. The app already fixes the typos |
 
 ### To ask the manager (added 26 Nov)
+- **His 2026 sales (added 27 Nov).** More than 800.000 €? Then invoices to business buyers must be e-invoices from 1 January 2027.
+- **Cash (added 27 Nov).** How much cash was in the till on a date he can name? The cash book needs that one number to show the right balance.
 - **Selling on finance (from the expenses & earnings review, 26 Nov).** When a car is sold on finance, does the bank pay you the full price at once? Do you ever buy cars on installments? If both answers are "full price at once" and "no", the app does not need to track open installments.
 - **VAT on repairs.** Who files your VAT return, and do they get the parts invoices from you or from the bank statements?
 - **Delivery date ("Lieferung/Abholung") on the invoice.** Before 25 Nov only the outside-EU invoice with tax showed it. Since 25 Nov all 4 invoice versions show it, because my 25 Nov comparison read your Miro notes as "on all four". You now say the Miro notes do **not** show it. Ask him which invoice versions should show it, then we match exactly. Until then it stays on all 4.
 
 ## 4. Later
 
-- Exports (3.5) and cash book (3.6).
+- ~~Exports (3.5) and cash book (3.6).~~ **Built 27 Nov** on the branch `accounting-exports`; see 3.5 and 3.6.
 - ~~Keeping invoices (save each generated PDF on the car).~~ **Dropped 27 Nov (your call):** the manager keeps the signed paper invoices unchanged, which satisfies §14b; the app's PDF is a template he can print as often as he likes, and the app never asks him to confirm or lock anything. The invoice number itself is set by the app and cannot be changed (shown as text in "Sale Details" since 27 Nov; the old input box did nothing).
-- E-invoices for business customers (agreed). Needed from 2027 if he sold more than 800.000 € in 2026, from 2028 for everyone.
+- E-invoices for business customers (agreed). Needed from 2027 if he sold more than 800.000 € in 2026, from 2028 for everyone. **Ask him soon:** his 2026 sales. Above 800.000 € the deadline is 1 January 2027. Planned as its own branch; the invoice code is in the private PDF folder and needs one new Python library (your OK first).
 
 ## 5. Before giving it to the dealer
 

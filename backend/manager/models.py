@@ -76,6 +76,39 @@ class SaleInvoiceCounter(models.Model):
         return f"{self.business} Rng-{self.last_number:04d}"
 
 
+class CashBookSettings(models.Model):
+    """Cash book overview settings per business (27 Nov 2026).
+
+    Which payment method means cash, and the cash in the till on a start date. The cash book page
+    adds the cash rows from that date on to get each day's balance. Kept in its own table because a
+    new Business column breaks migration 0081, which imports the real Business model.
+    """
+    business = models.OneToOneField(
+        Business,
+        on_delete=models.CASCADE,
+        related_name='cash_book_settings',
+        verbose_name=_('business'),
+    )
+    cash_payment_method = models.ForeignKey(
+        'PaymentMethod',
+        on_delete=models.SET_NULL,
+        related_name='+',
+        blank=True, null=True,
+        verbose_name=_('cash payment method'),
+    )
+    opening_balance = models.DecimalField(
+        _('opening balance'), max_digits=12, decimal_places=2, blank=True, null=True
+    )
+    opening_date = models.DateField(_('opening date'), blank=True, null=True)
+
+    class Meta:
+        verbose_name = _('cash book settings')
+        verbose_name_plural = _('cash book settings')
+
+    def __str__(self):
+        return f"{self.business} cash book"
+
+
 class MobileDeSettings(models.Model):
     business = models.OneToOneField(
         Business,

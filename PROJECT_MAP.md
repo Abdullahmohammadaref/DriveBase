@@ -57,7 +57,7 @@ This is the **only Django app**. All models, APIs, and views live here.
 
 | File | Purpose | Key Contents |
 |---|---|---|
-| `models.py` | **ALL data models** (1,870+ lines) | `Business`, `Branch`, `User`, `LegalEntity`, `Vehicle`, `Transaction`, `AuthActionRequest`, `ActivityLog`, `KeyNumber`, `SaleInvoiceCounter` (highest invoice number per business) + 11 dynamic choice models (`PaymentMethod`, `VehicleType`, `BodyType`, `Make`, `VehicleModel`, `Color`, `FuelType`, `DamageType`, `DoorsChoice`, `TaxPercentage`, `Category`, `Subcategory`, `Currency`) |
+| `models.py` | **ALL data models** (1,870+ lines) | `Business`, `Branch`, `User`, `LegalEntity`, `Vehicle`, `Transaction`, `AuthActionRequest`, `ActivityLog`, `KeyNumber`, `SaleInvoiceCounter` (highest invoice number per business), `CashBookSettings` (cash payment method and opening balance per business) + 11 dynamic choice models (`PaymentMethod`, `VehicleType`, `BodyType`, `Make`, `VehicleModel`, `Color`, `FuelType`, `DamageType`, `DoorsChoice`, `TaxPercentage`, `Category`, `Subcategory`, `Currency`) |
 | `migrations/` | Django migration files | Auto-generated — never edit applied migrations |
 
 #### API Layer (Django Ninja)
@@ -71,6 +71,7 @@ This is the **only Django app**. All models, APIs, and views live here.
 | `settings_api.py` | Business settings, user management, branch management | `/api/settings/` |
 | `activity_logs_api.py` | Activity log retrieval (read-only) | `/api/activity-logs/` |
 | `dashboard_api.py` | Aggregated dashboard KPIs, monthly trends, financial breakdown | `/api/dashboard/` |
+| `accounting_api.py` | Exports for the tax adviser (VAT overview, sales list, stock list as PDF/CSV) and cash book overview; lists built in `accounting_reports.py` | `/api/accounting/` |
 
 #### Schema / Validation Layer
 
@@ -165,6 +166,7 @@ This is the **only Django app**. All models, APIs, and views live here.
 | `BusinessSettingsPage.tsx` | `/:slug/:locale/settings` | Business profile, bank, etc. |
 | `ChoicesManagementPage.tsx` | `/:slug/:locale/choices` | Dynamic choice CRUD |
 | `ActivityLogsPage.tsx` | `/:slug/:locale/activity-logs` | Audit trail viewer |
+| `AccountingPage.tsx` | `/:slug/:locale/accounting` | Exports for the tax adviser and cash book overview |
 
 ##### Auth Pages (`src/pages/auth/`)
 
@@ -280,6 +282,7 @@ This is the **only Django app**. All models, APIs, and views live here.
 | `useAutoSave.ts` | Auto-save debounced form persistence | `useAutoSave` |
 | `useAuthPolling.ts` | Polls `AuthActionRequest` status during login | `useAuthPolling` |
 | `useDashboard.ts` | Dashboard API hook | `useDashboard` |
+| `useAccounting.ts` | Cash book hooks and export download | `useCashBook`, `useUpdateCashBookSettings`, `openAccountingExport` |
 
 #### Lib / Utilities (`src/lib/`)
 
@@ -300,6 +303,7 @@ This is the **only Django app**. All models, APIs, and views live here.
 | `vehicle.ts` | `Vehicle`, `VehicleFilters`, `VehicleFormData` interfaces |
 | `transaction.ts` | `Transaction`, `TransactionFilters`, `TransactionFormData` interfaces |
 | `dashboard.ts` | `DashboardData`, `MonthlyDataPoint`, `TopVehicle` interfaces |
+| `accounting.ts` | `CashBook`, `CashDay`, `Period`, `ExportFormat` |
 
 #### Locales (`src/locales/`)
 

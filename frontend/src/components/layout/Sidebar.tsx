@@ -12,6 +12,7 @@ import {
     ChevronDown,
     Circle,
     Settings,
+    Calculator,
 } from "lucide-react"
 import { SUPPORTED_LOCALES, DEFAULT_LOCALE, type SupportedLocale } from "@/lib/i18n"
 import { useAuth } from "@/lib/auth"
@@ -64,6 +65,11 @@ const navItems: NavItem[] = [
             { titleKey: "nav.companies", path: "legal-entities?type=company", status: "company" },
             { titleKey: "nav.inactive_entities", path: "legal-entities?status=inactive", status: "inactive_entity" },
         ],
+    },
+    {
+        titleKey: "nav.accounting",
+        path: "accounting",
+        icon: Calculator,
     },
     {
         titleKey: "nav.choices_management",

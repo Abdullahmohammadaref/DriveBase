@@ -309,11 +309,8 @@ def apply_transaction_sorting(qs, filters: TransactionFilters):
     return qs.order_by(field)
 
 
-def calculate_financial_summary(qs):
-    """Calculate financial summary for a transaction queryset"""
-    # Filter out inactive transactions
-    active_qs = qs.exclude(status='inactive')
-
+def euro_rows_only(qs):
+    """Keep only euro rows (also used by the accounting exports)."""
     # The totals are euro totals: rows in another currency are left out instead of being added as if
     # they were euros. Euro rows carry "EUR", "Euro", "Euro (EUR)", "Euro (€)" or no currency at all.
     euro_text = (
@@ -321,8 +318,14 @@ def calculate_financial_summary(qs):
         | Q(currency__istartswith='Euro (') | Q(currency__contains='€')
     )
     other_currency_fk = Q(currency_fk__isnull=False) & ~Q(currency_fk__code__in=['EUR', '€'])
-    active_qs = active_qs.filter(euro_text).exclude(other_currency_fk)
-    
+    return qs.filter(euro_text).exclude(other_currency_fk)
+
+
+def calculate_financial_summary(qs):
+    """Calculate financial summary for a transaction queryset"""
+    # Filter out inactive transactions
+    active_qs = euro_rows_only(qs.exclude(status='inactive'))
+
     # Calculate using Transaction classmethod
     net_revenue = Transaction.get_net_total_revenue_from_queryset(active_qs)
     net_expenses = Transaction.get_net_total_expenses_from_queryset(active_qs)
