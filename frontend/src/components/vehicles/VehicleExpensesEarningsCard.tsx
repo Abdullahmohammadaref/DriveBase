@@ -10,6 +10,11 @@ import { useCreateExpenseEarning, useUpdateExpenseEarning, useDeleteExpenseEarni
 import type { VehicleExpenseEarning, AllChoices } from "@/types/vehicle"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 
+/** An entry's amount without VAT (what the profit counts); older entries without a rate count as typed */
+function netOf(e: VehicleExpenseEarning): number {
+    return Number(e.net_amount ?? e.amount)
+}
+
 interface VehicleExpensesEarningsCardProps {
     vehicleInternalId: number
     entries: VehicleExpenseEarning[]
@@ -29,6 +34,8 @@ export function VehicleExpensesEarningsCard({
     const [amount, setAmount] = useState("")
     const [categoryId, setCategoryId] = useState<number | null>(null)
     const [subcategoryId, setSubcategoryId] = useState<number | null>(null)
+    // 27 Nov 2026 ("repairs in", without VAT): the rate of the typed amount, so profit counts it without VAT
+    const [taxId, setTaxId] = useState<number | null>(null)
     const [formError, setFormError] = useState<string | null>(null)
 
     // -- Mutations --
@@ -37,12 +44,13 @@ export function VehicleExpensesEarningsCard({
     const deleteMutation = useDeleteExpenseEarning()
 
     // -- Derived --
+    // NET counts each entry without VAT, the same number the profit uses
     const totalExpenses = useMemo(
-        () => entries.filter((e) => e.type === "expense").reduce((s, e) => s + Number(e.amount), 0),
+        () => entries.filter((e) => e.type === "expense").reduce((s, e) => s + netOf(e), 0),
         [entries]
     )
     const totalEarnings = useMemo(
-        () => entries.filter((e) => e.type === "earning").reduce((s, e) => s + Number(e.amount), 0),
+        () => entries.filter((e) => e.type === "earning").reduce((s, e) => s + netOf(e), 0),
         [entries]
     )
     const netBalance = totalEarnings - totalExpenses
@@ -65,11 +73,24 @@ export function VehicleExpensesEarningsCard({
         [choices?.subcategories, categoryId]
     )
 
+    // Tax rate options (active ones, plus the one an edited entry already uses)
+    const taxOptions = useMemo(
+        () => (choices?.tax_percentages ?? []).filter((tp) => tp.is_active !== false || tp.id === taxId),
+        [choices?.tax_percentages, taxId]
+    )
+    const selectedTax = taxOptions.find((tp) => tp.id === taxId)
+    const netPreview = useMemo(() => {
+        const numAmount = parseFloat(amount)
+        if (isNaN(numAmount) || !selectedTax) return null
+        const pct = selectedTax.is_no_tax ? 0 : Number(selectedTax.percentage) || 0
+        return pct ? Math.round((numAmount / (1 + pct / 100)) * 100) / 100 : numAmount
+    }, [amount, selectedTax])
+
     // Validation
     const isFormValid = useMemo(() => {
         const numAmount = parseFloat(amount)
-        return categoryId !== null && subcategoryId !== null && !isNaN(numAmount) && numAmount > 0
-    }, [categoryId, subcategoryId, amount])
+        return categoryId !== null && subcategoryId !== null && taxId !== null && !isNaN(numAmount) && numAmount > 0
+    }, [categoryId, subcategoryId, taxId, amount])
 
     // -- Handlers --
     const handleOpenAdd = () => {
@@ -78,6 +99,7 @@ export function VehicleExpensesEarningsCard({
         setAmount("")
         setCategoryId(null)
         setSubcategoryId(null)
+        setTaxId(null)
         setFormError(null)
         setShowDialog(true)
     }
@@ -88,6 +110,7 @@ export function VehicleExpensesEarningsCard({
         setAmount(String(entry.amount))
         setCategoryId(entry.category_id)
         setSubcategoryId(entry.subcategory_id)
+        setTaxId(entry.tax_id ?? null)
         setFormError(null)
         setShowDialog(true)
     }
@@ -97,6 +120,7 @@ export function VehicleExpensesEarningsCard({
         setAmount("")
         setCategoryId(null)
         setSubcategoryId(null)
+        setTaxId(null)
         setFormError(null)
         setShowDialog(false)
     }, [])
@@ -117,6 +141,10 @@ export function VehicleExpensesEarningsCard({
             setFormError(t("expensesEarnings.amountPositive", "Amount must be greater than 0"))
             return
         }
+        if (taxId === null) {
+            setFormError(t("expensesEarnings.taxRequired"))
+            return
+        }
 
         try {
             if (editingEntry) {
@@ -128,6 +156,7 @@ export function VehicleExpensesEarningsCard({
                         category_id: categoryId,
                         subcategory_id: subcategoryId,
                         amount: numAmount,
+                        tax_id: taxId,
                     },
                 })
             } else {
@@ -138,6 +167,7 @@ export function VehicleExpensesEarningsCard({
                         category_id: categoryId,
                         subcategory_id: subcategoryId,
                         amount: numAmount,
+                        tax_id: taxId,
                     },
                 })
             }
@@ -232,6 +262,9 @@ export function VehicleExpensesEarningsCard({
                                                 "font-bold font-mono text-xs " +
                                                 (isExpense ? "text-[#d23a69]" : "text-[#318d6c]")
                                             }
+                                            title={entry.tax_id
+                                                ? t("expensesEarnings.netAmount", { amount: formatCurrency(netOf(entry)) })
+                                                : t("expensesEarnings.noTax")}
                                         >
                                             {isExpense ? "-" : "+"}{formatCurrency(Number(entry.amount))}
                                         </span>
@@ -339,21 +372,44 @@ export function VehicleExpensesEarningsCard({
                             />
                         </div>
 
-                        {/* Amount */}
-                        <div className="space-y-1">
-                            <Label className="text-xs text-muted-foreground">
-                                {t("expensesEarnings.amount", "Amount (€)")} <span className="text-destructive">*</span>
-                            </Label>
-                            <Input
-                                type="number"
-                                step="0.01"
-                                min="0.01"
-                                value={amount}
-                                onChange={(e) => setAmount(e.target.value)}
-                                placeholder="0.00"
-                                className="h-8 text-xs"
-                            />
+                        {/* Amount (with VAT) and its tax rate */}
+                        <div className="grid grid-cols-2 gap-2">
+                            <div className="space-y-1">
+                                <Label className="text-xs text-muted-foreground">
+                                    {t("expensesEarnings.amount", "Amount (€)")} <span className="text-destructive">*</span>
+                                </Label>
+                                <Input
+                                    type="number"
+                                    step="0.01"
+                                    min="0.01"
+                                    value={amount}
+                                    onChange={(e) => setAmount(e.target.value)}
+                                    placeholder="0.00"
+                                    className="h-8 text-xs"
+                                />
+                            </div>
+                            <div className="space-y-1">
+                                <Label className="text-xs text-muted-foreground">
+                                    {t("expensesEarnings.tax")} <span className="text-destructive">*</span>
+                                </Label>
+                                <select
+                                    value={taxId ?? ""}
+                                    onChange={(e) => setTaxId(e.target.value ? Number(e.target.value) : null)}
+                                    className="h-8 w-full px-2 text-xs bg-background border border-border rounded-md text-foreground shadow-xs"
+                                >
+                                    <option value="">{t("expensesEarnings.selectTax")}</option>
+                                    {taxOptions.map((tp) => (
+                                        <option key={tp.id} value={tp.id}>
+                                            {tp.is_no_tax ? tp.name : `${tp.name} (${Number(tp.percentage)} %)`}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
                         </div>
+                        <p className="text-[11px] text-muted-foreground">
+                            {t("expensesEarnings.taxHint")}
+                            {netPreview !== null && <> · <span className="font-medium text-foreground">{t("expensesEarnings.netAmount", { amount: formatCurrency(netPreview) })}</span></>}
+                        </p>
 
                         {formError && (
                             <p className="text-xs text-destructive bg-danger-bg p-2 rounded-md border border-danger/20">

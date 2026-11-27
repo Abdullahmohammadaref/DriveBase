@@ -16,6 +16,11 @@ export interface VehicleExpenseEarning {
     subcategory_id: number
     subcategory_name: string | null
     created_at: string | null
+    /** 27 Nov 2026: tax rate of the typed amount; profit uses net_amount (without VAT) */
+    tax_id: number | null
+    tax_name: string | null
+    tax_percentage: number | string | null
+    net_amount: number | string | null
 }
 
 // =============================================================================

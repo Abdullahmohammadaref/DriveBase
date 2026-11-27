@@ -1129,7 +1129,13 @@
         "edit": "Eintrag bearbeiten",
         "categoryRequired": "Kategorie ist erforderlich",
         "subcategoryRequired": "Unterkategorie ist erforderlich",
-        "amountPositive": "Betrag muss größer als 0 sein"
+        "amountPositive": "Betrag muss größer als 0 sein",
+        "tax": "Steuersatz",
+        "selectTax": "Steuersatz wählen",
+        "taxRequired": "Steuersatz ist erforderlich",
+        "taxHint": "Betrag inkl. MwSt. eingeben. Der Gewinn zählt ihn ohne MwSt.",
+        "netAmount": "ohne MwSt.: {{amount}}",
+        "noTax": "Kein Steuersatz: zählt wie eingegeben"
     },
     "dashboard": {
         "title": "Dashboard",

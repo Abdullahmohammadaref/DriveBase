@@ -1323,7 +1323,9 @@ class Vehicle(models.Model):
                 self.internal_id = (last_vehicle.internal_id + 1) if last_vehicle else 1
 
         # Auto-generate invoice number if not provided
-        if not self.sale_invoice_number and self.pk:
+        # 27 Nov 2026 (user decided): a car gets its number as soon as it is created (was: on its
+        # second save). Older cars without a number get one on their next save.
+        if not self.sale_invoice_number and self.business_id:
             # Next = highest number ever given out + 1, so a number is never repeated
             # (was "count + 1", which repeated a number after a car was deleted)
             self.sale_invoice_number = Vehicle.next_sale_invoice_number(self.business)
@@ -2031,6 +2033,15 @@ class VehicleExpenseEarning(models.Model):
     )
     type = models.CharField(_('type'), max_length=10, choices=TYPE_CHOICES)
     amount = models.DecimalField(_('amount'), max_digits=12, decimal_places=2)
+    # 27 Nov 2026 (user approved "repairs in"): the amount is typed with VAT; this rate says how much
+    # VAT is inside, so profit counts the entry without VAT. No rate = the amount counts as typed.
+    tax = models.ForeignKey(
+        'TaxPercentage',
+        on_delete=models.SET_NULL,
+        related_name='vehicle_expenses_earnings',
+        blank=True, null=True,
+        verbose_name=_('tax'),
+    )
     is_active = models.BooleanField(_('is active'), default=True)
     created_at = models.DateTimeField(_('created at'), auto_now_add=True)
 
@@ -2040,6 +2051,20 @@ class VehicleExpenseEarning(models.Model):
     @property
     def signed_amount(self):
         return self.amount if self.type == 'earning' else -self.amount
+
+    @property
+    def net_amount(self):
+        """Amount without VAT: amount / (1 + rate). A part for 119 € at 19 % counts as 100 €."""
+        amount = Decimal(self.amount or 0)
+        tax = self.tax
+        if not tax or tax.is_no_tax or not tax.percentage:
+            return amount.quantize(Decimal('0.01'))
+        return (amount / (1 + Decimal(tax.percentage) / 100)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+    @property
+    def signed_net_amount(self):
+        """Without VAT, plus for an earning and minus for an expense (what it adds to profit)."""
+        return self.net_amount if self.type == 'earning' else -self.net_amount
 
     def __str__(self):
         return f"{self.get_type_display()}: {self.amount} ({self.vehicle_id})"

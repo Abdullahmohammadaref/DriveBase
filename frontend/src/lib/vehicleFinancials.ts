@@ -146,7 +146,10 @@ export interface TransactionForCalc {
 
 export interface ExpenseEarningForCalc {
     type: "expense" | "earning"
+    /** as typed (with VAT) */
     amount: number | string | null
+    /** without VAT, from the server (27 Nov 2026); falls back to amount when missing */
+    net_amount?: number | string | null
 }
 
 /** txnNet = txnGross − (txnGross × taxPct / (100 + taxPct)) */
@@ -182,8 +185,21 @@ export function countLinkedTransactions(
     return transactions?.length ?? 0
 }
 
-/** netExpensesEarnings = Σ earning amounts − Σ expense amounts (matching the card's signed NET value) */
+/** netExpensesEarnings = Σ earnings − Σ expenses, without VAT (27 Nov 2026, "repairs in") */
 export function calcNetExpensesEarnings(
+    entries: ExpenseEarningForCalc[] | null | undefined,
+): number {
+    if (!entries || entries.length === 0) return 0
+    return roundMoney(
+        entries.reduce((sum, e) => {
+            const amt = safeNum(e.net_amount ?? e.amount) ?? 0
+            return sum + (e.type === "earning" ? amt : -amt)
+        }, 0),
+    )
+}
+
+/** grossExpensesEarnings = Σ earnings − Σ expenses as typed (with VAT), for the gross cost */
+export function calcGrossExpensesEarnings(
     entries: ExpenseEarningForCalc[] | null | undefined,
 ): number {
     if (!entries || entries.length === 0) return 0
@@ -366,9 +382,10 @@ export function calcVehicleFinancials(input: CalcVehicleFinancialsInput): Vehicl
         : calcSaleNetFromPercentage(saleGross, rawSaleTaxPct)
 
     const netExpensesEarnings = calcNetExpensesEarnings(input.entries)
+    const grossExpensesEarnings = calcGrossExpensesEarnings(input.entries)
 
     const cogs = calcCOGS(buyNet, netExpensesEarnings)
-    const grossCogs = calcGrossCOGS(buyGross, netExpensesEarnings)
+    const grossCogs = calcGrossCOGS(buyGross, grossExpensesEarnings)
     const netProfit = calcNetProfit(saleNet, buyNet, netExpensesEarnings)
     const revenue = calcRevenue(saleNet)
     const profitMargin = calcProfitMargin(netProfit, saleNet)

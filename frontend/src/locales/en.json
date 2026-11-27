@@ -1129,7 +1129,13 @@
         "edit": "Edit entry",
         "categoryRequired": "Category is required",
         "subcategoryRequired": "Subcategory is required",
-        "amountPositive": "Amount must be greater than 0"
+        "amountPositive": "Amount must be greater than 0",
+        "tax": "Tax rate",
+        "selectTax": "Select tax rate",
+        "taxRequired": "Tax rate is required",
+        "taxHint": "Enter the amount including VAT. Profit counts it without VAT.",
+        "netAmount": "without VAT: {{amount}}",
+        "noTax": "No tax rate: counts as typed"
     },
     "dashboard": {
         "title": "Dashboard",

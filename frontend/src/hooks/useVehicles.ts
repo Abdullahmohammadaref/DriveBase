@@ -267,6 +267,7 @@ export function useCreateExpenseEarning() {
                 amount: number
                 category_id: number
                 subcategory_id: number
+                tax_id: number | null
             }
         }) => {
             const response = await api.post(
@@ -305,6 +306,7 @@ export function useUpdateExpenseEarning() {
                 amount: number
                 category_id: number
                 subcategory_id: number
+                tax_id: number | null
             }
         }) => {
             const response = await api.put(

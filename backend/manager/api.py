@@ -324,18 +324,9 @@ def serialize_vehicle_detail(vehicle: Vehicle) -> dict:
 
         # Expenses/Earnings (lightweight, no FK to Transaction)
         "expenses_earnings": [
-            {
-                "id": ee.id,
-                "type": ee.type,
-                "amount": ee.amount,
-                "category_id": ee.category_id,
-                "category_name": ee.category.name if ee.category else None,
-                "subcategory_id": ee.subcategory_id,
-                "subcategory_name": ee.subcategory.name if ee.subcategory else None,
-                "created_at": ee.created_at,
-            }
+            expense_earning_out(ee)
             for ee in vehicle.expenses_earnings.filter(is_active=True)
-                .select_related('category', 'subcategory')
+                .select_related('category', 'subcategory', 'tax')
         ],
     })
     
@@ -561,7 +552,7 @@ def calculate_financial_summary(vehicles_qs) -> dict:
 
     # Prefetch relations for performance (deleted expense/earning entries are not counted)
     vehicles = vehicles_qs.prefetch_related(
-        Prefetch('expenses_earnings', queryset=VehicleExpenseEarning.objects.filter(is_active=True)),
+        Prefetch('expenses_earnings', queryset=VehicleExpenseEarning.objects.filter(is_active=True).select_related('tax')),
         'buy_tax', 'sale_tax',
     )
 
@@ -582,19 +573,19 @@ def calculate_financial_summary(vehicles_qs) -> dict:
         buy_tax_amount = buy_gross - buy_net
 
         # 2. Net Expenses & Earnings (signed: earnings - expenses)
+        # 27 Nov 2026 ("repairs in", without VAT): net figures use each entry's amount without VAT,
+        # gross figures the amount as typed
         net_exp_earn = Decimal("0")
+        gross_exp_earn = Decimal("0")
         for ee in vehicle.expenses_earnings.all():
-            amt = Decimal(str(ee.amount)) if ee.amount is not None else Decimal("0")
-            if ee.type == 'earning':
-                net_exp_earn += amt
-            elif ee.type == 'expense':
-                net_exp_earn -= amt
+            net_exp_earn += ee.signed_net_amount
+            gross_exp_earn += Decimal(str(ee.signed_amount or 0))
 
         # 3. COGS & Gross COGS
         # COGS = buy_net + expenses - earnings  (net_exp_earn is earnings - expenses, so it is subtracted)
         # Gross COGS = buy_gross + expenses - earnings
         cogs = buy_net - net_exp_earn
-        gross_cogs = buy_gross - net_exp_earn
+        gross_cogs = buy_gross - gross_exp_earn
 
         net_expenses += cogs
         gross_expenses += gross_cogs
@@ -614,7 +605,7 @@ def calculate_financial_summary(vehicles_qs) -> dict:
             # Gross Profit = (sale_gross - buy_gross) + net_exp_earn
             # Net Profit = (sale_net - buy_net) + net_exp_earn
             # Total Profit = net_profit - v_vat_liability
-            v_gross_profit = (sale_gross - buy_gross) + net_exp_earn
+            v_gross_profit = (sale_gross - buy_gross) + gross_exp_earn
             v_net_profit = (sale_net - buy_net) + net_exp_earn
             # "Total Profit" is retired (it subtracted VAT a second time); kept equal to net profit so the
             # field stays in the API. Old formula: v_net_profit - v_vat_liability
@@ -1312,6 +1303,30 @@ def upload_vehicle_image(request, internal_id: int, image: UploadedFile = File(.
 # Vehicle Expenses & Earnings Endpoints
 # =============================================================================
 
+def expense_earning_out(ee) -> dict:
+    """One expense/earning entry for the API, with its tax rate and amount without VAT."""
+    return {
+        "id": ee.id,
+        "type": ee.type,
+        "amount": ee.amount,
+        "category_id": ee.category_id,
+        "category_name": ee.category.name if ee.category else None,
+        "subcategory_id": ee.subcategory_id,
+        "subcategory_name": ee.subcategory.name if ee.subcategory else None,
+        "created_at": ee.created_at,
+        "tax_id": ee.tax_id,
+        "tax_name": ee.tax.name if ee.tax else None,
+        "tax_percentage": ee.tax.percentage if ee.tax else None,
+        "net_amount": ee.net_amount,
+    }
+
+
+def _tax_for_entry(business, tax_id):
+    """The business's tax rate with this id, or None. 404 for another business's rate."""
+    if tax_id is None:
+        return None
+    return get_object_or_404(TaxPercentage, id=tax_id, business=business)
+
 @router.get(
     "/vehicles/{internal_id}/expenses-earnings",
     response=List[VehicleExpenseEarningOut],
@@ -1324,22 +1339,10 @@ def list_vehicle_expenses_earnings(request, internal_id: int):
     qs = (
         VehicleExpenseEarning.objects
         .filter(vehicle=vehicle, is_active=True)
-        .select_related('category', 'subcategory')
+        .select_related('category', 'subcategory', 'tax')
     )
 
-    return [
-        {
-            "id": ee.id,
-            "type": ee.type,
-            "amount": ee.amount,
-            "category_id": ee.category_id,
-            "category_name": ee.category.name if ee.category else None,
-            "subcategory_id": ee.subcategory_id,
-            "subcategory_name": ee.subcategory.name if ee.subcategory else None,
-            "created_at": ee.created_at,
-        }
-        for ee in qs
-    ]
+    return [expense_earning_out(ee) for ee in qs]
 
 
 @router.post(
@@ -1360,6 +1363,8 @@ def create_vehicle_expense_earning(
         Subcategory, id=payload.subcategory_id, category=category, business=business, is_active=True
     )
 
+    tax = _tax_for_entry(business, payload.tax_id)
+
     ee = VehicleExpenseEarning.objects.create(
         business=business,
         vehicle=vehicle,
@@ -1367,6 +1372,7 @@ def create_vehicle_expense_earning(
         subcategory=subcategory,
         type=payload.type,
         amount=payload.amount,
+        tax=tax,
     )
 
     type_de = "Ausgabe" if payload.type == "expense" else "Einnahme"
@@ -1383,16 +1389,7 @@ def create_vehicle_expense_earning(
         }
     )
 
-    return 201, {
-        "id": ee.id,
-        "type": ee.type,
-        "amount": ee.amount,
-        "category_id": ee.category_id,
-        "category_name": category.name,
-        "subcategory_id": ee.subcategory_id,
-        "subcategory_name": subcategory.name,
-        "created_at": ee.created_at,
-    }
+    return 201, expense_earning_out(ee)
 
 
 @router.put(
@@ -1433,6 +1430,9 @@ def update_vehicle_expense_earning(
     if payload.amount is not None:
         ee.amount = payload.amount
 
+    if 'tax_id' in payload.model_fields_set:
+        ee.tax = _tax_for_entry(business, payload.tax_id)
+
     ee.save()
 
     type_de = "Ausgabe" if ee.type == "expense" else "Einnahme"
@@ -1449,16 +1449,7 @@ def update_vehicle_expense_earning(
         }
     )
 
-    return 200, {
-        "id": ee.id,
-        "type": ee.type,
-        "amount": ee.amount,
-        "category_id": ee.category_id,
-        "category_name": ee.category.name if ee.category else None,
-        "subcategory_id": ee.subcategory_id,
-        "subcategory_name": ee.subcategory.name if ee.subcategory else None,
-        "created_at": ee.created_at,
-    }
+    return 200, expense_earning_out(ee)
 
 
 @router.delete(
@@ -2781,10 +2772,14 @@ def update_choice(request, choice_type: str, choice_id: int, payload: ChoiceUpda
                 return 400, {"detail": "Tax percentage must be between 0 and 100."}
             # Decision 7 (26 Nov 2026): once a car uses a rate, its percentage is locked, so past sales keep
             # their net price. Renaming is still allowed. Make a new rate for a new percentage.
+            # 27 Nov 2026: expense/earning entries that use the rate lock it too
             if (
                 payload.percentage is not None
                 and Decimal(str(payload.percentage)) != Decimal(str(choice.percentage))
-                and Vehicle.objects.filter(business=business).filter(Q(buy_tax=choice) | Q(sale_tax=choice)).exists()
+                and (
+                    Vehicle.objects.filter(business=business).filter(Q(buy_tax=choice) | Q(sale_tax=choice)).exists()
+                    or VehicleExpenseEarning.objects.filter(business=business, tax=choice).exists()
+                )
             ):
                 return 400, {"detail": "This tax rate is used by cars, so its percentage cannot be changed. Create a new tax rate instead."}
 

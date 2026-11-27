@@ -22,6 +22,14 @@
         "colors": "Renkler",
         "models": "Modeller"
     },
+    "expensesEarnings": {
+        "tax": "Vergi oranı",
+        "selectTax": "Vergi oranı seçin",
+        "taxRequired": "Vergi oranı gerekli",
+        "taxHint": "Tutarı KDV dahil girin. Kâr, KDV hariç hesaplanır.",
+        "netAmount": "KDV hariç: {{amount}}",
+        "noTax": "Vergi oranı yok: girildiği gibi sayılır"
+    },
     "accounting": {
         "title": "Muhasebe",
         "period": "Dönem",

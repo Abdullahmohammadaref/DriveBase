@@ -129,6 +129,18 @@ def _calc_net(gross, tax_percentage):
     return round(g / (1 + pct / 100), 2)
 
 
+def _extras(vehicle):
+    """(net, gross) of the car's active expense/earning entries: earnings minus expenses.
+
+    27 Nov 2026 ("repairs in", without VAT): the same numbers the vehicles page and the car page use.
+    Needs the entries prefetched as `active_entries`.
+    """
+    entries = getattr(vehicle, 'active_entries', [])
+    net = sum((e.signed_net_amount for e in entries), Decimal("0"))
+    gross = sum((Decimal(str(e.signed_amount or 0)) for e in entries), Decimal("0"))
+    return float(net), float(gross)
+
+
 def _calc_tax_amount(gross, tax_percentage):
     """Calculate tax amount from gross and tax percentage."""
     g = _safe_float(gross)
@@ -149,7 +161,15 @@ def get_dashboard(request):
     Aggregated dashboard data for the current business.
     Returns all KPIs, trends, and breakdowns in a single request.
     """
-    from manager.models import Vehicle, Transaction
+    from manager.models import Vehicle, Transaction, VehicleExpenseEarning
+    from django.db.models import Prefetch
+
+    # Active expense/earning entries with their tax rate, for _extras()
+    entries_prefetch = Prefetch(
+        'expenses_earnings',
+        queryset=VehicleExpenseEarning.objects.filter(is_active=True).select_related('tax'),
+        to_attr='active_entries',
+    )
 
     business = request.user.business
     today = timezone.now().date()
@@ -176,7 +196,7 @@ def get_dashboard(request):
         status="sold",
         buy_price__isnull=False,
         sale_price__isnull=False,
-    ).select_related("buy_tax", "sale_tax")
+    ).select_related("buy_tax", "sale_tax").prefetch_related(entries_prefetch)
 
     total_revenue = 0.0
     total_cost = 0.0
@@ -191,10 +211,12 @@ def get_dashboard(request):
     for v in sold_vehicles:
         buy_net = _calc_net(v.buy_price, v.buy_tax.percentage if v.buy_tax else 0)
         sale_net = _safe_float(v.sale_price_net)
-        profit = round(sale_net - buy_net, 2)
+        # 27 Nov 2026 ("repairs in"): earnings minus expenses, without VAT, like the vehicles page
+        extras_net, _ = _extras(v)
+        profit = round(sale_net - buy_net + extras_net, 2)
 
         total_revenue += sale_net
-        total_cost += buy_net
+        total_cost += buy_net - extras_net
         total_profit += profit
         profit_list.append(profit)
 
@@ -259,7 +281,7 @@ def get_dashboard(request):
         sale_date__gte=twelve_months_ago,
         buy_price__isnull=False,
         sale_price__isnull=False,
-    ).select_related("buy_tax", "sale_tax")
+    ).select_related("buy_tax", "sale_tax").prefetch_related(entries_prefetch)
 
     monthly_data = {}
     for v in sold_with_dates:
@@ -274,9 +296,10 @@ def get_dashboard(request):
             }
         buy_net = _calc_net(v.buy_price, v.buy_tax.percentage if v.buy_tax else 0)
         sale_net = _safe_float(v.sale_price_net)
+        extras_net, _ = _extras(v)
         monthly_data[month_key]["revenue"] += sale_net
-        monthly_data[month_key]["expenses"] += buy_net
-        monthly_data[month_key]["profit"] += round(sale_net - buy_net, 2)
+        monthly_data[month_key]["expenses"] += buy_net - extras_net
+        monthly_data[month_key]["profit"] += round(sale_net - buy_net + extras_net, 2)
         monthly_data[month_key]["vehicles_sold"] += 1
 
     # Fill missing months: step back whole calendar months from the current month
@@ -321,9 +344,11 @@ def get_dashboard(request):
         bg = _safe_float(v.buy_price)
         bt = _calc_tax_amount(v.buy_price, v.buy_tax.percentage if v.buy_tax else 0)
         bn = _calc_net(v.buy_price, v.buy_tax.percentage if v.buy_tax else 0)
-        gross_expenses += bg
-        tax_expenses += bt
-        net_expenses += bn
+        # 27 Nov 2026: expenses add to the cost, earnings take away from it (net and gross)
+        extras_net, extras_gross = _extras(v)
+        gross_expenses += bg - extras_gross
+        tax_expenses += bt - (extras_gross - extras_net)
+        net_expenses += bn - extras_net
 
     financial_breakdown = FinancialBreakdownSchema(
         net_total_revenue=round(net_revenue, 2),

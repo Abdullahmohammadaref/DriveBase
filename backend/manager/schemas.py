@@ -26,6 +26,11 @@ class VehicleExpenseEarningOut(Schema):
     subcategory_id: int
     subcategory_name: Optional[str] = None
     created_at: Optional[datetime] = None
+    # 27 Nov 2026: tax rate of the typed amount and the amount without VAT that profit uses
+    tax_id: Optional[int] = None
+    tax_name: Optional[str] = None
+    tax_percentage: Optional[Decimal] = None
+    net_amount: Optional[Decimal] = None
 
 
 class VehicleExpenseEarningCreate(Schema):
@@ -34,6 +39,7 @@ class VehicleExpenseEarningCreate(Schema):
     amount: Decimal = Field(..., gt=0)
     category_id: int
     subcategory_id: int
+    tax_id: Optional[int] = None
 
 
 class VehicleExpenseEarningUpdate(Schema):
@@ -42,6 +48,8 @@ class VehicleExpenseEarningUpdate(Schema):
     amount: Optional[Decimal] = Field(None, gt=0)
     category_id: Optional[int] = None
     subcategory_id: Optional[int] = None
+    # Sent = set (null clears it); left out = unchanged
+    tax_id: Optional[int] = None
 
 
 # =============================================================================

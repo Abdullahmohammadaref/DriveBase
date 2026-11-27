@@ -896,7 +896,7 @@ export function VehicleForm({
         buyDate: watchedBuyDate || null,
         saleDate: isSaleTabVisible ? (watchedSaleDate || null) : null,
         transactions: txnsForCalc,
-        entries: vehicle?.expenses_earnings?.map((e) => ({ type: e.type, amount: e.amount })) ?? null,
+        entries: vehicle?.expenses_earnings?.map((e) => ({ type: e.type, amount: e.amount, net_amount: e.net_amount })) ?? null,
         annualTargetRate: businessSettings?.target_annual_return,
         targetDaysOnStock: businessSettings?.target_days_on_stock,
         status: vehicle?.status ?? null,
