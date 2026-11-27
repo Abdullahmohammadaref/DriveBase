@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { useNavigate } from "react-router-dom"
+import { useTranslation } from "react-i18next"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
@@ -26,10 +27,14 @@ export function RecordNavigation({
     prevId,
     nextId,
     pathSuffix = "",
-    label = "Record",
+    label,
     className,
 }: RecordNavigationProps) {
     const navigate = useNavigate()
+    const { t } = useTranslation()
+    const itemLabel = label ?? t("common.record", "Record")
+    const prevTitle = t("common.previousItem", { label: itemLabel, defaultValue: `Previous ${itemLabel}` })
+    const nextTitle = t("common.nextItem", { label: itemLabel, defaultValue: `Next ${itemLabel}` })
 
     const handlePrev = () => {
         if (prevId !== null && prevId !== undefined) {
@@ -50,11 +55,11 @@ export function RecordNavigation({
                 size="sm"
                 onClick={handlePrev}
                 disabled={prevId === null || prevId === undefined}
-                title={`Previous ${label}`}
+                title={prevTitle}
                 className="size-6.5 p-0 rounded border border-gray-200 dark:border-border text-gray-500 hover:bg-gray-50 dark:hover:bg-muted"
             >
                 <ChevronLeft className="size-3.5" />
-                <span className="sr-only">Previous {label}</span>
+                <span className="sr-only">{prevTitle}</span>
             </Button>
 
             <Button
@@ -62,11 +67,11 @@ export function RecordNavigation({
                 size="sm"
                 onClick={handleNext}
                 disabled={nextId === null || nextId === undefined}
-                title={`Next ${label}`}
+                title={nextTitle}
                 className="size-6.5 p-0 rounded border border-gray-200 dark:border-border text-gray-500 hover:bg-gray-50 dark:hover:bg-muted"
             >
                 <ChevronRight className="size-3.5" />
-                <span className="sr-only">Next {label}</span>
+                <span className="sr-only">{nextTitle}</span>
             </Button>
         </div>
     )
@@ -91,6 +96,9 @@ export function ReviewQueueNavigation({
     className,
 }: ReviewQueueNavigationProps) {
     const navigate = useNavigate()
+    const { t } = useTranslation()
+    const prevTitle = t("common.previousReviewItem", "Previous review item")
+    const nextTitle = t("common.nextReviewItem", "Next review item")
 
     const handlePrev = () => {
         if (prevReviewId !== null && prevReviewId !== undefined) {
@@ -117,11 +125,11 @@ export function ReviewQueueNavigation({
                 size="sm"
                 onClick={handlePrev}
                 disabled={prevReviewId === null || prevReviewId === undefined}
-                title="Previous review item"
+                title={prevTitle}
                 className="size-6.5 p-0 rounded border border-amber-500/50 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950"
             >
                 <ChevronLeft className="size-3.5" />
-                <span className="sr-only">Previous review item</span>
+                <span className="sr-only">{prevTitle}</span>
             </Button>
 
             <Button
@@ -129,11 +137,11 @@ export function ReviewQueueNavigation({
                 size="sm"
                 onClick={handleNext}
                 disabled={nextReviewId === null || nextReviewId === undefined}
-                title="Next review item"
+                title={nextTitle}
                 className="size-6.5 p-0 rounded border border-amber-500/50 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950"
             >
                 <ChevronRight className="size-3.5" />
-                <span className="sr-only">Next review item</span>
+                <span className="sr-only">{nextTitle}</span>
             </Button>
         </div>
     )

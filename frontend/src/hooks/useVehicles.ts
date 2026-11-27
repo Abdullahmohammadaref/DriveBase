@@ -20,7 +20,7 @@ export const vehicleKeys = {
     details: () => [...vehicleKeys.all, "detail"] as const,
     detail: (id: number) => [...vehicleKeys.details(), id] as const,
     choices: (vehicleId?: number) => ["choices", vehicleId] as const,
-    models: (makeId: number) => ["models", makeId] as const,
+    models: (makeId: number, vehicleId?: number) => ["models", makeId, vehicleId] as const,
     nextId: () => [...vehicleKeys.all, "next-id"] as const,
     mobileDe: (id: number) => [...vehicleKeys.detail(id), "mobile-de"] as const,
 }
@@ -134,16 +134,20 @@ export interface VehicleModelChoice {
     make_name: string
     vehicle_classes?: string[]
     mobile_de_mapping?: string | null
+    /** false only for a deactivated model that the edited vehicle still uses */
+    is_active?: boolean
 }
 
 /**
- * Fetch models for a specific make (dependent dropdown)
+ * Fetch models for a specific make (dependent dropdown).
+ * vehicleId is optional: when editing, the vehicle's own model is included even if deactivated.
  */
-export function useModels(makeId: number | undefined) {
+export function useModels(makeId: number | undefined, vehicleId?: number) {
     return useQuery({
-        queryKey: vehicleKeys.models(makeId!),
+        queryKey: vehicleKeys.models(makeId!, vehicleId),
         queryFn: async (): Promise<VehicleModelChoice[]> => {
-            const response = await api.get<VehicleModelChoice[]>(`/choices/models/${makeId}`)
+            const url = `/choices/models/${makeId}${vehicleId ? `?vehicle_id=${vehicleId}` : ""}`
+            const response = await api.get<VehicleModelChoice[]>(url)
             return response.data
         },
         enabled: !!makeId,

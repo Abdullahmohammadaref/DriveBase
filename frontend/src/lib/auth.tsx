@@ -76,7 +76,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }, [])
 
     // Fetch current user
-    const { data, isLoading } = useQuery({
+    // isPending (no answer yet) instead of isLoading: while the saved cache is restored after a reload the
+    // query has not started fetching, so isLoading is false and the routes would treat the user as logged out
+    // (reload / deep link jumped to /login and then to the dashboard).
+    const { data, isPending: isLoading } = useQuery({
         queryKey: ["auth", "me"],
         queryFn: async () => {
             const response = await api.get("/auth/me")

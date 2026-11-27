@@ -25,6 +25,7 @@
         "inactive_entities": "Inaktiv"
     },
     "vehicles": {
+        "statusChangeNotAvailable": "Statuswechsel nicht möglich",
         "editTitle": "Bearbeiten",
         "title": "Fahrzeuge",
         "allVehicles": "Alle Fahrzeuge",
@@ -121,6 +122,7 @@
         "notFoundDesc": "Das Fahrzeug mit der ID #{{id}} konnte nicht gefunden werden oder wurde entfernt.",
         "vehicleLabel": "Fahrzeug",
         "metrics": {
+            "marginNetFormula": "Netto-Gewinn ÷ Verkauf Netto × 100",
             "breakdownTitle": "Finanzielle Aufschlüsselung & Kennzahlen",
             "kpis": "Kennzahlen",
             "finalValue": "Endwert",
@@ -333,6 +335,21 @@
         "unexpectedError": "Ein unerwarteter Fehler ist aufgetreten"
     },
     "common": {
+        "uploading": "Wird hochgeladen …",
+        "nextReviewItem": "Nächster zu prüfender Eintrag",
+        "previousReviewItem": "Vorheriger zu prüfender Eintrag",
+        "nextItem": "Nächster Eintrag ({{label}})",
+        "previousItem": "Vorheriger Eintrag ({{label}})",
+        "record": "Eintrag",
+        "confirm": "Bestätigen",
+        "processing": "Wird verarbeitet …",
+        "expand": "Ausklappen",
+        "collapse": "Einklappen",
+        "all": "Alle",
+        "no": "Nein",
+        "yes": "Ja",
+        "browse": "Ordner wählen …",
+        "view": "Ansehen",
         "notifications": "Benachrichtigungen",
         "switchToLight": "Zum Hellmodus wechseln",
         "switchToDark": "Zum Dunkelmodus wechseln",
@@ -458,6 +475,7 @@
         "inactive": "Inaktiv"
     },
     "transactions": {
+        "importNow": "Jetzt importieren",
         "totals": "Summen",
         "hideTotals": "Summen ausblenden",
         "showTotalsTooltip": "Finanzsummen anzeigen",
@@ -641,6 +659,11 @@
         "errorCreate": "Mitarbeiter konnte nicht erstellt werden. Benutzername existiert möglicherweise bereits."
     },
     "choices": {
+        "protectedClassesNotice": "Die Fahrzeugklassen geschützter Systemauswahlen können nicht geändert werden.",
+        "noStandardMakes": "Keine Standard-Marken verfügbar.",
+        "pageOf": "Seite {{current}} von {{total}}",
+        "models": "Modelle",
+        "atLeastOneScopeRequired": "Bitte mindestens einen Bereich wählen (Einkauf, Verkauf oder Transaktionen).",
         "title": "Auswahllisten-Verwaltung",
         "subtitle": "Dropdown-Optionen für Fahrzeuge und Transaktionen hinzufügen, deaktivieren oder reaktivieren",
         "addNew": "Neu hinzufügen",
@@ -944,6 +967,11 @@
         "taxBalance": "Steuerbilanz"
     },
     "vehicleForm": {
+        "neededInStage": "Dieses Feld wird in dieser Phase benötigt. Der alte Wert wurde wiederhergestellt.",
+        "clickOrDrag": "Klicken oder hierher ziehen",
+        "noModelsAvailable": "Keine Modelle (optional)",
+        "noMakeSelected": "Keine / Nicht erforderlich",
+        "confirmChangeVehicleType": "Wenn Sie die Fahrzeugklasse ändern, werden unpassende Angaben zu Aufbauart, Marke und Türen eventuell zurückgesetzt. Fortfahren?",
         "vehicleDetails": "Fahrzeugdaten",
         "identificationLogistics": "Identifikation & Logistik",
         "purchaseDetails": "Einkaufsdaten",
@@ -1006,6 +1034,7 @@
         "net": "Netto",
         "gross": "Brutto",
         "tax": "Steuer",
+        "taxOnMargin": "MwSt. auf die Marge",
         "enterDescription": "Öffentliche Fahrzeugbeschreibung eingeben...",
         "enterComments": "Interne Notizen, Mängel, Vermerke...",
         "firstReg": "Erstzulassung",
@@ -1335,6 +1364,29 @@
         "previousDocument": "Zurück"
     },
     "mobileDe": {
+        "testModeHint": "Simuliert: Es wird nichts an mobile.de gesendet",
+        "testMode": "Testmodus",
+        "quickTags": "Schnell einfügen",
+        "noPhotos": "Noch keine Fotos hochgeladen. Fügen Sie mindestens ein Foto hinzu.",
+        "addPhoto": "Foto hinzufügen",
+        "co2Emissions": "CO₂-Emissionen kombiniert (g/km)",
+        "badgeNone": "Keine",
+        "badgeRed": "Rot (2)",
+        "badgeYellow": "Gelb (3)",
+        "badgeGreen": "Grün (4)",
+        "huDateHint": "Monat, bis zu dem die Hauptuntersuchung gilt (Format JJJJ-MM).",
+        "huDate": "HU / TÜV gültig bis (JJJJ-MM)",
+        "new": "Neufahrzeug",
+        "used": "Gebrauchtfahrzeug",
+        "manual": "Schaltgetriebe",
+        "automatic": "Automatik",
+        "transmission": "Getriebe",
+        "tabDescription": "Beschreibung",
+        "tabGallery": "Fotos",
+        "tabEmissions": "EnVKV / Emissionen",
+        "tabFeatures": "Ausstattung",
+        "tabSpecs": "Daten & Preis",
+        "transmissionRequired": "Für mobile.de muss die Getriebeart angegeben sein.",
         "title": "mobile.de Inseratsverwaltung",
         "liveListingTooltip": "Live auf mobile.de - Klicken zum Verwalten oder Statistiken ansehen",
         "configureCredentialsTooltip": "Konfigurieren Sie zuerst die mobile.de Zugangsdaten in den Unternehmenseinstellungen.",

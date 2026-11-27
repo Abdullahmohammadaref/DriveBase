@@ -72,6 +72,7 @@ class ChoiceBase(Schema):
     mobile_de_mapping: Optional[str] = None
     vehicle_classes: List[str] = Field(default_factory=list)
     is_protected: bool = False
+    is_active: bool = True  # False only for a deactivated choice the edited car still uses
 
 
 class PaymentMethodOut(Schema):
@@ -81,6 +82,7 @@ class PaymentMethodOut(Schema):
     applies_to_buy: bool = True
     applies_to_sale: bool = True
     applies_to_transactions: bool = True
+    is_active: bool = True  # False only for a deactivated choice the edited car still uses
 
 
 class ChoiceCreate(Schema):
@@ -102,6 +104,7 @@ class TaxPercentageOut(Schema):
     name: str
     percentage: Decimal
     is_no_tax: bool
+    is_active: bool = True  # False only for a deactivated choice the edited car still uses
 
 
 class TaxPercentageCreate(Schema):
@@ -120,6 +123,7 @@ class VehicleModelOut(Schema):
     vehicle_classes: List[str] = Field(default_factory=list)
     mobile_de_mapping: Optional[str] = None
     is_protected: bool = False
+    is_active: bool = True  # False only for a deactivated model the edited car still uses
 
 
 
@@ -847,6 +851,8 @@ class MobileDeListingDetailOut(Schema):
     power_kw: Optional[int] = None
     sale_price: Optional[float] = None
     sale_tax_percentage: Optional[float] = None
+    # True while mobile.de is simulated (MOBILE_DE_SIMULATOR); nothing reaches mobile.de then
+    is_test_mode: bool = True
 
     # Marketplace-specific fields
     transmission: Optional[str] = None

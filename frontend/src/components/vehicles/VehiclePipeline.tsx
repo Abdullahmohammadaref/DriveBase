@@ -99,7 +99,7 @@ export function VehiclePipeline({
                                 isClickable && "cursor-pointer hover:ring-1 hover:ring-primary/30 hover:text-foreground",
                                 !isClickable && !isCurrent && "cursor-default"
                             )}
-                            title={!isClickable && !isCurrent ? "Status change not available" : undefined}
+                            title={!isClickable && !isCurrent ? t("vehicles.statusChangeNotAvailable", "Status change not available") : undefined}
                         >
                             <span className="size-1.5 shrink-0 rounded-full bg-current" />
                             <span>{getStatusLabel(t, status)}</span>

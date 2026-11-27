@@ -249,16 +249,22 @@ def apply_transaction_filters(qs, filters: TransactionFilters):
         qs = qs.exclude(status='inactive')
     
     # Category/subcategory filters
+    # Decision 10 (26 Nov 2026): match the choice itself (its link) as well as the text copy,
+    # so rows whose text is spelled differently are still found
     if filters.category:
-        qs = qs.filter(category=filters.category)
+        qs = qs.filter(Q(category=filters.category) | Q(category_fk__name=filters.category))
     if filters.subcategory:
-        qs = qs.filter(subcategory=filters.subcategory)
+        qs = qs.filter(Q(subcategory=filters.subcategory) | Q(subcategory_fk__name=filters.subcategory))
     
     # Currency & method filters
     if filters.currency:
-        qs = qs.filter(currency=filters.currency)
+        currency_match = Q(currency=filters.currency)
+        label = re.fullmatch(r'\s*(.*?)\s*\(([^()]*)\)\s*', filters.currency)
+        if label:
+            currency_match |= Q(currency_fk__name=label.group(1), currency_fk__code=label.group(2))
+        qs = qs.filter(currency_match)
     if filters.method:
-        qs = qs.filter(method=filters.method)
+        qs = qs.filter(Q(method=filters.method) | Q(payment_method__name=filters.method))
     
     # Vehicle filter (Frontend sends internal_id)
     if filters.vehicle:
@@ -307,6 +313,15 @@ def calculate_financial_summary(qs):
     """Calculate financial summary for a transaction queryset"""
     # Filter out inactive transactions
     active_qs = qs.exclude(status='inactive')
+
+    # The totals are euro totals: rows in another currency are left out instead of being added as if
+    # they were euros. Euro rows carry "EUR", "Euro", "Euro (EUR)", "Euro (€)" or no currency at all.
+    euro_text = (
+        Q(currency__isnull=True) | Q(currency='') | Q(currency__iexact='EUR') | Q(currency__iexact='Euro')
+        | Q(currency__istartswith='Euro (') | Q(currency__contains='€')
+    )
+    other_currency_fk = Q(currency_fk__isnull=False) & ~Q(currency_fk__code__in=['EUR', '€'])
+    active_qs = active_qs.filter(euro_text).exclude(other_currency_fk)
     
     # Calculate using Transaction classmethod
     net_revenue = Transaction.get_net_total_revenue_from_queryset(active_qs)
@@ -315,7 +330,8 @@ def calculate_financial_summary(qs):
     
     tax_revenue = Transaction.get_tax_total_revenue_from_queryset(active_qs)
     tax_expenses = Transaction.get_tax_total_expenses_from_queryset(active_qs)
-    tax_difference = tax_revenue + tax_expenses
+    # VAT received minus VAT paid (both are positive amounts), so net + tax = gross in every column
+    tax_difference = tax_revenue - tax_expenses
     
     gross_revenue = Transaction.get_gross_total_revenue_from_queryset(active_qs)
     gross_expenses = Transaction.get_gross_total_expenses_from_queryset(active_qs)
@@ -620,13 +636,43 @@ def export_transactions_pdf(request, filters: TransactionFilters = Query(...)):
     qs = apply_transaction_filters(qs, filters)
     qs = apply_transaction_sorting(qs, filters)
     
+    # Describe the filters (besides the date range) so the PDF says which rows its totals cover
+    status_labels = {"confirmed": "Bestätigt", "review_required": "Prüfung erforderlich", "inactive": "Inaktiv"}
+    filter_summary = []
+    if filters.search:
+        filter_summary.append(f"Suche: {filters.search}")
+    if filters.internal_id:
+        filter_summary.append(f"Transaktion: #{filters.internal_id}")
+    if filters.status:
+        filter_summary.append(f"Status: {status_labels.get(filters.status, filters.status)}")
+    if filters.category:
+        filter_summary.append(f"Kategorie: {filters.category}")
+    if filters.subcategory:
+        filter_summary.append(f"Unterkategorie: {filters.subcategory}")
+    if filters.method:
+        filter_summary.append(f"Zahlungsmethode: {filters.method}")
+    if filters.currency:
+        filter_summary.append(f"Währung: {filters.currency}")
+    if filters.vehicle:
+        filter_summary.append(f"Fahrzeug: #{filters.vehicle}")
+    if filters.min_amount is not None:
+        filter_summary.append(f"Betrag ab: {filters.min_amount}")
+    if filters.max_amount is not None:
+        filter_summary.append(f"Betrag bis: {filters.max_amount}")
+
     # Generate the PDF
     from .views import generate_transactions_summary_pdf
+    # The PDF module is deployed separately (private repo); pass the filters only if that version accepts them
+    import inspect
+    extra = {}
+    if 'filter_summary' in inspect.signature(generate_transactions_summary_pdf).parameters:
+        extra['filter_summary'] = filter_summary
     pdf_buffer = generate_transactions_summary_pdf(
         business=business,
         transactions_queryset=qs,
         start_date=filters.min_date,
-        end_date=filters.max_date
+        end_date=filters.max_date,
+        **extra,
     )
     
     # Filename
@@ -965,6 +1011,8 @@ def import_transactions_csv(
     
     UPSERT BEHAVIOR:
     - Hash key = date|amount|counterparty|description (method NOT included)
+    - When the file has the bank's booking ID column (camtTxId), that ID is the key instead,
+      with the amount as a safety check; rows stored earlier under the hash key are still recognised
     - New rows: bulk_create with assigned internal_id
     - Duplicate rows: bulk_update the method field to the user's current selection
     - This allows users to re-import the same file with a different bank/method
@@ -1053,6 +1101,10 @@ def import_transactions_csv(
     # 5. Description column
     desc_col = next((c for c in ['Verwendungszweckzeile 1', 'Verwendungszweck', 'Buchungstext', 'Vorgang'] if c in cols), None)
 
+    # 6. The bank's own booking ID (StarMoney 'camtTxId', e.g. 2025-09-09-04.31.22.123456: date and time to the
+    #    microsecond). When present it is the duplicate key, like the original importer in views.py.
+    bank_id_col = next((cols[c] for c in cols if c.lower() == 'camttxid'), None)
+
     if not date_col or not amount_col:
         return 400, ErrorResponse(
             detail=f"CSV file is missing essential transaction columns. Found columns: {', '.join(data_table.columns[:10])}. Expected at least Date ('Buchungstag' or 'Buchungsdatum') and Amount ('Betrag')."
@@ -1076,19 +1128,27 @@ def import_transactions_csv(
     # Pre-load all existing transaction unique keys as dict: {hash_key: Transaction object}
     # This allows us to both detect duplicates AND update them in-place
     existing_tx_map = {}
-    for tx in Transaction.objects.filter(business=business).only('id', 'datetime', 'method'):
+    for tx in Transaction.objects.filter(business=business).only('id', 'datetime', 'method', 'amount'):
         if tx.datetime:
             existing_tx_map[tx.datetime] = tx
     
     # Also track keys we've seen in the current file (for within-file dedup)
     seen_keys_in_file = set()
+    # Stored rows (by pk) already matched through their old date|amount|name|purpose key in this import
+    matched_old_rows = set()
     
     # =========================================================================
     # Helper functions (use cached data)
     # =========================================================================
     
-    def parse_german_amount(amount_str: str) -> Decimal:
-        """Parse German / StarMoney currency format to Decimal."""
+    thousands_dots = re.compile(r'^\d{1,3}(\.\d{3})+$')
+
+    def parse_german_amount(amount_str: str, legacy: bool = False) -> Decimal:
+        """Parse German / StarMoney currency format to Decimal.
+
+        legacy=True reproduces the parser used before 25 Nov 2026 (no thousands-dot rule, no rounding
+        to cents); it is only used to recognise rows that were imported and keyed by that parser.
+        """
         if not amount_str or pandas.isna(amount_str):
             return Decimal('0')
         try:
@@ -1108,7 +1168,13 @@ def import_transactions_csv(
                     s = s.replace(',', '')
             elif ',' in s:
                 s = s.replace(',', '.')
+            elif not legacy and thousands_dots.match(s):
+                # "1.234" / "-12.500": German thousands dots without decimals (no euro amount has 3 decimals)
+                s = s.replace('.', '')
             result = Decimal(s)
+            if not legacy:
+                # Always two decimals, so "50,5" and "50,50" give the same amount and the same duplicate key
+                result = result.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
             return -result if is_negative else result
         except (InvalidOperation, ValueError):
             return Decimal('0')
@@ -1234,16 +1300,48 @@ def import_transactions_csv(
             # Create unique key for duplicate detection
             # IMPORTANT: method is NOT included in the hash so re-importing
             # with a different payment method updates existing records
-            unique_key = f"{parsed_date}|{parsed_amount}|{from_or_to}|{description[:50]}"
-            
-            # Skip within-file duplicates (same row appearing twice in the CSV)
-            if unique_key in seen_keys_in_file:
-                skipped_count += 1
-                continue
-            seen_keys_in_file.add(unique_key)
-            
-            # Check if this transaction already exists in the database
-            existing_tx = existing_tx_map.get(unique_key)
+            composite_key = f"{parsed_date}|{parsed_amount}|{from_or_to}|{description[:50]}"
+            # Rows imported before 25 Nov 2026 were keyed with the amount exactly as the old parser read it
+            # (e.g. "-50.5", "12500", "1.234"); look those keys up too so re-importing a file does not add them again
+            legacy_key = f"{parsed_date}|{parse_german_amount(amount_str, legacy=True)}|{from_or_to}|{description[:50]}"
+
+            bank_id = row.get(bank_id_col) if bank_id_col else None
+            bank_id = str(bank_id).strip() if bank_id is not None and pandas.notna(bank_id) else ''
+
+            existing_tx = None
+            if bank_id:
+                # Key = the bank's booking ID; the amount is a safety check. The same ID with another amount is
+                # not treated as the same booking (stored under "ID|amount" so both rows are kept).
+                unique_key = bank_id
+                by_id = existing_tx_map.get(bank_id)
+                if by_id is not None and by_id.amount != parsed_amount:
+                    unique_key = f"{bank_id}|{parsed_amount}"
+                    by_id = existing_tx_map.get(unique_key)
+                if unique_key in seen_keys_in_file:
+                    skipped_count += 1
+                    continue
+                seen_keys_in_file.add(unique_key)
+                existing_tx = by_id
+                if existing_tx is None:
+                    # Rows imported earlier by this importer are stored under the date|amount|name|purpose key.
+                    # Each such row is matched once only, so two identical bookings with different bank IDs
+                    # do not both match the same stored row.
+                    for old_key in (composite_key, legacy_key):
+                        candidate = existing_tx_map.get(old_key)
+                        if candidate is not None and candidate.pk and candidate.pk not in matched_old_rows:
+                            matched_old_rows.add(candidate.pk)
+                            existing_tx = candidate
+                            break
+            else:
+                unique_key = composite_key
+                # Skip within-file duplicates (same row appearing twice in the CSV)
+                if unique_key in seen_keys_in_file:
+                    skipped_count += 1
+                    continue
+                seen_keys_in_file.add(unique_key)
+
+                # Check if this transaction already exists in the database
+                existing_tx = existing_tx_map.get(unique_key) or existing_tx_map.get(legacy_key)
             
             if existing_tx:
                 # DUPLICATE FOUND — update the method field on the existing record

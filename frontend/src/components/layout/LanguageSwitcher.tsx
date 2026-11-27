@@ -95,9 +95,9 @@ export function LanguageSwitcher() {
             pathAfterLocale = '/' + pathAfterLocale
         }
 
-        // If path is just /, make it empty for dashboard
+        // If path is just /, make it empty for dashboard (start page is vehicles since 26 Nov 2026)
         if (pathAfterLocale === '/') {
-            pathAfterLocale = '/dashboard'
+            pathAfterLocale = '/vehicles'
         }
 
         // Build new URL

@@ -120,7 +120,7 @@ export function useAuthPolling(options: UseAuthPollingOptions = {}): UseAuthPoll
                                 const slug = meResponse.data.user.business_slug
                                 // CRITICAL: Use window.location.href for HARD RELOAD
                                 // This ensures the browser picks up the new session cookie
-                                window.location.href = `/${slug}/dashboard`
+                                window.location.href = `/${slug}/vehicles`
                             } else {
                                 console.warn("[useAuthPolling] meResponse not authenticated after approval, retrying in 500ms:", meResponse.data)
                                 setTimeout(async () => {
@@ -129,7 +129,7 @@ export function useAuthPolling(options: UseAuthPollingOptions = {}): UseAuthPoll
                                         if (retry.data.authenticated && retry.data.user) {
                                             queryClient.setQueryData(["auth", "me"], retry.data)
                                             const slug = retry.data.user.business_slug
-                                            window.location.href = `/${slug}/dashboard`
+                                            window.location.href = `/${slug}/vehicles`
                                         } else {
                                             window.location.href = "/login"
                                         }

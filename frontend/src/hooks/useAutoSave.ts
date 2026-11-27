@@ -160,10 +160,10 @@ export function useAutoSave<T>({
         onError: (error: unknown) => {
             console.error('[useAutoSave] ERROR!', error)
             setStatus("error")
-            const axiosError = error as { response?: { data?: { message?: string }, status?: number } }
+            const axiosError = error as { response?: { data?: { message?: string, detail?: string }, status?: number } }
             console.error('[useAutoSave] Error Status:', axiosError?.response?.status)
             console.error('[useAutoSave] Error Data:', axiosError?.response?.data)
-            setErrorMessage(axiosError?.response?.data?.message || "Failed to save")
+            setErrorMessage(axiosError?.response?.data?.message || axiosError?.response?.data?.detail || "Failed to save")
             onError?.(error)
         },
     })

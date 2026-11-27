@@ -969,7 +969,9 @@ class BaseMobileDeService:
         power_kw = vehicle.power_kw or 100
         mileage = vehicle.kilometer or 0
         sale_price = float(vehicle.sale_price or 0)
-        vat_rate = float(vehicle.sale_tax.percentage) if (vehicle.sale_tax and vehicle.sale_tax.percentage) else 19.00
+        # 0 % (margin-tax car) stays 0 % and is sent as "VAT not claimable"; it was read as empty and became 19 %.
+        # No tax rate chosen counts as 0 % too (the form's default is the no-tax rate).
+        vat_rate = float(vehicle.sale_tax.percentage) if vehicle.sale_tax else 0.0
 
         gearbox = vehicle.transmission or 'MANUAL_GEAR'
         if gearbox not in ['MANUAL_GEAR', 'AUTOMATIC_GEAR']:
@@ -1055,7 +1057,7 @@ class BaseMobileDeService:
                     'environment': environment,
                 },
                 'price': {
-                    'consumerPriceGross': sale_price,
+                    'consumerPriceGross': sale_price,  # the typed sale price is the gross price the buyer pays
                     'currency': 'EUR',
                     'vatRate': vat_rate,
                     'negotiable': False,

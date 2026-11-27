@@ -364,6 +364,14 @@ export function MobileDeListingModal({
                                         {t("mobileDe.notListed", "Not Listed")}
                                     </span>
                                 )}
+                                {listingData?.is_test_mode !== false && (
+                                    <span
+                                        className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200"
+                                        title={t("mobileDe.testModeHint", "Simulated: nothing is sent to mobile.de")}
+                                    >
+                                        {t("mobileDe.testMode", "Test mode")}
+                                    </span>
+                                )}
                             </div>
                             <div className="text-xs text-muted-foreground flex items-center gap-2 mt-0.5">
                                 <span>ID: #{targetVehicleId}</span>
@@ -583,7 +591,7 @@ export function MobileDeListingModal({
                                     <Input
                                         id="hu_date"
                                         type="text"
-                                        placeholder="e.g. 2026-08"
+                                        placeholder="2026-08"
                                         value={huDate}
                                         onChange={(e) => setHuDate(e.target.value)}
                                         className="bg-background max-w-xs"
@@ -664,7 +672,7 @@ export function MobileDeListingModal({
                                     <Input
                                         id="emission_class"
                                         type="text"
-                                        placeholder="e.g. EURO6"
+                                        placeholder="EURO6"
                                         value={emissionClass}
                                         onChange={(e) => setEmissionClass(e.target.value)}
                                         className="bg-background"
@@ -696,7 +704,7 @@ export function MobileDeListingModal({
                                         id="fuel_consumption"
                                         type="number"
                                         step="0.1"
-                                        placeholder="e.g. 5.4"
+                                        placeholder="5.4"
                                         value={fuelConsumption}
                                         onChange={(e) => setFuelConsumption(e.target.value)}
                                         className="bg-background"
@@ -710,7 +718,7 @@ export function MobileDeListingModal({
                                     <Input
                                         id="co2_emission"
                                         type="number"
-                                        placeholder="e.g. 138"
+                                        placeholder="138"
                                         value={co2Emission}
                                         onChange={(e) => setCo2Emission(e.target.value)}
                                         className="bg-background"
@@ -724,7 +732,7 @@ export function MobileDeListingModal({
                                     <Input
                                         id="efficiency_class"
                                         type="text"
-                                        placeholder="e.g. A"
+                                        placeholder="A"
                                         value={efficiencyClass}
                                         onChange={(e) => setEfficiencyClass(e.target.value)}
                                         className="bg-background"

@@ -429,7 +429,7 @@ export function VehicleFiltersSidebar({
                                 <Input
                                     id="min_year"
                                     type="number"
-                                    placeholder="e.g. 2018"
+                                    placeholder="2018"
                                     className="text-foreground placeholder:text-muted-foreground"
                                     value={localFilters.min_year ?? ""}
                                     onChange={(e) =>
@@ -445,7 +445,7 @@ export function VehicleFiltersSidebar({
                                 <Input
                                     id="max_year"
                                     type="number"
-                                    placeholder="e.g. 2024"
+                                    placeholder="2024"
                                     className="text-foreground placeholder:text-muted-foreground"
                                     value={localFilters.max_year ?? ""}
                                     onChange={(e) =>

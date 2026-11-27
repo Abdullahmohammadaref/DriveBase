@@ -186,9 +186,11 @@ def get_dashboard(request):
     sold_days_list = []
     top_vehicles_data = []
 
+    # 26 Nov 2026: the sale side uses the car's own numbers (Vehicle.sale_price_net / sale_price_taxes), so a
+    # car bought without VAT only owes VAT on its margin, the same as on the car page and the vehicles list
     for v in sold_vehicles:
         buy_net = _calc_net(v.buy_price, v.buy_tax.percentage if v.buy_tax else 0)
-        sale_net = _calc_net(v.sale_price, v.sale_tax.percentage if v.sale_tax else 0)
+        sale_net = _safe_float(v.sale_price_net)
         profit = round(sale_net - buy_net, 2)
 
         total_revenue += sale_net
@@ -271,17 +273,20 @@ def get_dashboard(request):
                 "vehicles_sold": 0,
             }
         buy_net = _calc_net(v.buy_price, v.buy_tax.percentage if v.buy_tax else 0)
-        sale_net = _calc_net(v.sale_price, v.sale_tax.percentage if v.sale_tax else 0)
+        sale_net = _safe_float(v.sale_price_net)
         monthly_data[month_key]["revenue"] += sale_net
         monthly_data[month_key]["expenses"] += buy_net
         monthly_data[month_key]["profit"] += round(sale_net - buy_net, 2)
         monthly_data[month_key]["vehicles_sold"] += 1
 
-    # Fill missing months
+    # Fill missing months: step back whole calendar months from the current month
+    # (stepping 30 days at a time skipped a month on some days of the year)
     monthly_trend = []
     for i in range(12):
-        d = today - timedelta(days=30 * (11 - i))
-        key = d.strftime("%Y-%m")
+        months_back = 11 - i
+        year = today.year + (today.month - 1 - months_back) // 12
+        month = (today.month - 1 - months_back) % 12 + 1
+        key = f"{year:04d}-{month:02d}"
         if key in monthly_data:
             monthly_trend.append(MonthlyDataPointSchema(**monthly_data[key]))
         else:
@@ -307,8 +312,8 @@ def get_dashboard(request):
 
     for v in sold_vehicles:
         sg = _safe_float(v.sale_price)
-        st = _calc_tax_amount(v.sale_price, v.sale_tax.percentage if v.sale_tax else 0)
-        sn = _calc_net(v.sale_price, v.sale_tax.percentage if v.sale_tax else 0)
+        st = _safe_float(v.sale_price_taxes)
+        sn = _safe_float(v.sale_price_net)
         gross_revenue += sg
         tax_revenue += st
         net_revenue += sn

@@ -15,7 +15,7 @@ from ninja.files import UploadedFile
 from ninja.security import django_auth
 from django.shortcuts import get_object_or_404
 from django.http import FileResponse, HttpResponse
-from django.db.models import Q, Sum, Case, When, F, Value, DecimalField, Count
+from django.db.models import Q, Sum, Case, When, F, Value, DecimalField, Count, Prefetch
 from django.db.models.functions import Coalesce
 from django.conf import settings
 from django.core.paginator import Paginator
@@ -37,7 +37,7 @@ from .models import (
     Color, FuelType, DamageType, DoorsChoice,
     PaymentMethod, TaxPercentage, Currency, Category, Subcategory,
     ActivityLog, KeyNumber, Country, City,
-    VehicleExpenseEarning, VehicleListingImage
+    VehicleExpenseEarning, VehicleListingImage, Transaction
 )
 from .schemas import (
     VehicleListOut, VehicleDetailOut, VehicleCreate, VehicleUpdate,
@@ -559,8 +559,11 @@ def calculate_financial_summary(vehicles_qs) -> dict:
     total_active_days = 0
     vehicle_count = 0
 
-    # Prefetch relations for performance
-    vehicles = vehicles_qs.prefetch_related('expenses_earnings', 'buy_tax', 'sale_tax')
+    # Prefetch relations for performance (deleted expense/earning entries are not counted)
+    vehicles = vehicles_qs.prefetch_related(
+        Prefetch('expenses_earnings', queryset=VehicleExpenseEarning.objects.filter(is_active=True)),
+        'buy_tax', 'sale_tax',
+    )
 
     for vehicle in vehicles:
         if vehicle.status == 'inactive':
@@ -568,6 +571,10 @@ def calculate_financial_summary(vehicles_qs) -> dict:
 
         vehicle_count += 1
         total_active_days += (vehicle.active_for or 0)
+
+        # Revenue, cost and profit count sold cars only; unsold cars only feed the days-on-stock average
+        if vehicle.status != 'sold':
+            continue
 
         # 1. Buy Details & Tax
         buy_gross = Decimal(str(vehicle.buy_price)) if vehicle.buy_price is not None else Decimal("0")
@@ -584,10 +591,10 @@ def calculate_financial_summary(vehicles_qs) -> dict:
                 net_exp_earn -= amt
 
         # 3. COGS & Gross COGS
-        # COGS = buy_net + net_exp_earn
-        # Gross COGS = buy_gross + net_exp_earn
-        cogs = buy_net + net_exp_earn
-        gross_cogs = buy_gross + net_exp_earn
+        # COGS = buy_net + expenses - earnings  (net_exp_earn is earnings - expenses, so it is subtracted)
+        # Gross COGS = buy_gross + expenses - earnings
+        cogs = buy_net - net_exp_earn
+        gross_cogs = buy_gross - net_exp_earn
 
         net_expenses += cogs
         gross_expenses += gross_cogs
@@ -609,15 +616,18 @@ def calculate_financial_summary(vehicles_qs) -> dict:
             # Total Profit = net_profit - v_vat_liability
             v_gross_profit = (sale_gross - buy_gross) + net_exp_earn
             v_net_profit = (sale_net - buy_net) + net_exp_earn
-            v_total_profit = v_net_profit - v_vat_liability
+            # "Total Profit" is retired (it subtracted VAT a second time); kept equal to net profit so the
+            # field stays in the API. Old formula: v_net_profit - v_vat_liability
+            v_total_profit = v_net_profit
 
             gross_profit += v_gross_profit
             net_profit += v_net_profit
             total_profit += v_total_profit
 
     avg_days = Decimal(total_active_days) / Decimal(vehicle_count) if vehicle_count > 0 else Decimal("0")
-    avg_roi = (gross_profit / net_expenses * Decimal("100")) if net_expenses > 0 else Decimal("0")
-    avg_margin = (gross_profit / net_revenue * Decimal("100")) if net_revenue > 0 else Decimal("0")
+    # One basis (decision 5, 26 Nov 2026): net profit over net figures; it divided gross profit by net amounts
+    avg_roi = (net_profit / net_expenses * Decimal("100")) if net_expenses > 0 else Decimal("0")
+    avg_margin = (net_profit / net_revenue * Decimal("100")) if net_revenue > 0 else Decimal("0")
 
     return {
         "net_total_revenue": net_revenue,
@@ -869,6 +879,42 @@ def create_vehicle(
     return 201, build_vehicle_detail_response(business, vehicle)
 
 
+# Fields a car always needs (the create form requires them) and the extra ones a sold car needs
+# (the "sold" gate in change_vehicle_status). Make, body type and doors are filled automatically for
+# vehicle classes that have none, so after that step an empty one is a real gap.
+VEHICLE_ALWAYS_NEEDED = (
+    'branch_id', 'vehicle_type_id', 'make_id', 'body_type_id', 'doors_id', 'color_id', 'fuel_type_id',
+    'damage_type_id', 'power_kw', 'year_of_construction', 'kilometer', 'chassis_number',
+    'buy_price', 'buy_date', 'buy_payment_method_id', 'seller_id',
+)
+VEHICLE_NEEDED_WHEN_SOLD = ('sale_price', 'sale_date', 'sale_payment_method_id', 'buyer_id')
+
+
+def vehicle_fields_needed_in_stage(status: str) -> tuple:
+    if status == 'sold':
+        return VEHICLE_ALWAYS_NEEDED + VEHICLE_NEEDED_WHEN_SOLD
+    return VEHICLE_ALWAYS_NEEDED
+
+
+def rename_transaction_texts(business, choice_type: str, choice, old_name: str, new_name: str) -> int:
+    """Rewrite the text copy of a renamed choice on this business's transactions. Returns rows changed."""
+    txs = Transaction.objects.filter(business=business)
+    if choice_type == 'payment_method':
+        return txs.filter(Q(payment_method=choice) | Q(method=old_name)).update(method=new_name)
+    if choice_type == 'currency':
+        return txs.filter(Q(currency_fk=choice) | Q(currency=f"{old_name} ({choice.code})")).update(
+            currency=f"{new_name} ({choice.code})"
+        )
+    if choice_type == 'category':
+        return txs.filter(Q(category_fk=choice) | Q(category=old_name)).update(category=new_name)
+    if choice_type == 'subcategory':
+        # Subcategory names are only unique inside their category
+        parent = getattr(choice, 'category', None)
+        by_text = Q(subcategory=old_name) & (Q(category=parent.name) | Q(category_fk=parent)) if parent else Q(subcategory=old_name)
+        return txs.filter(Q(subcategory_fk=choice) | by_text).update(subcategory=new_name)
+    return 0
+
+
 @router.patch("/vehicles/{internal_id}", response={200: VehicleDetailOut, 400: ErrorResponse, 404: ErrorResponse})
 def update_vehicle(
     request,
@@ -880,8 +926,16 @@ def update_vehicle(
     
     vehicle = get_object_or_404(Vehicle, business=business, internal_id=internal_id)
     
-    # Get the payload as a dict, excluding None values
-    update_data = payload.dict(exclude_unset=True, exclude_none=True)
+    # Fields sent as null are emptied (decision 2, 26 Nov 2026). Status is never emptied.
+    update_data = payload.dict(exclude_unset=True)
+    if update_data.get('status') is None:
+        update_data.pop('status', None)
+    cleared_fields = [f for f, v in update_data.items() if v in (None, '') and f != 'key_number_id']
+    # Only a field that had a value can be "emptied"; old records with gaps can still be saved
+    had_value = {
+        f for f in cleared_fields
+        if getattr(vehicle, f, None) not in (None, '')
+    }
     
     # Handle FK fields - validate they belong to the business
     fk_mappings = {
@@ -975,6 +1029,16 @@ def update_vehicle(
                 keine_body = BodyType.objects.create(business=business, name='Keine', mobile_de_mapping='NONE', is_protected=True)
             vehicle.body_type = keine_body
 
+    # A field the car's current stage needs cannot be emptied: refuse, nothing is saved
+    missing = [
+        f for f in cleared_fields
+        if f in had_value and f in vehicle_fields_needed_in_stage(vehicle.status)
+        and getattr(vehicle, f, None) in (None, '')
+    ]
+    if missing:
+        message = "Needed in this stage, cannot be emptied: " + ", ".join(missing)
+        return 400, {"detail": message, "message": message, "fields": missing}
+
     vehicle.save()
 
     # Handle key_number assignment (reverse OneToOne, not a direct FK on Vehicle)
@@ -1016,7 +1080,7 @@ def api_delete_check(request, entity_type: str = Query(...), entity_id: int = Qu
     return 200, res
 
 
-@router.delete("/vehicles/{internal_id}", response={200: SuccessResponse, 403: ErrorResponse, 404: ErrorResponse})
+@router.delete("/vehicles/{internal_id}", response={200: SuccessResponse, 400: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse})
 def delete_vehicle(request, internal_id: int, force_cascade: bool = False, unlink_delete: bool = False, delete_mode: Optional[str] = None):
     """Conditionally delete a vehicle:
     - cascade: permanently deletes vehicle AND purges all connected transactions and expenses
@@ -1031,6 +1095,14 @@ def delete_vehicle(request, internal_id: int, force_cascade: bool = False, unlin
     
     is_cascade = (delete_mode == 'cascade') or force_cascade
     is_unlink_delete = (delete_mode == 'unlink_delete') or unlink_delete
+
+    if is_cascade and not getattr(request.user, 'is_manager', False):
+        return 403, {"detail": "Only managers can execute a cascade permanent deletion."}
+
+    # Decision 8 (26 Nov 2026): a car with history (bank rows, expenses, a sale) is never deleted, only
+    # deactivated. Without history, cascade and unlink-delete are the same as a plain delete.
+    if (is_cascade or is_unlink_delete) and not dep_check["can_hard_delete"]:
+        return 400, {"detail": "This vehicle has history and can only be deactivated."}
     
     if is_cascade:
         if not getattr(request.user, 'is_manager', False):
@@ -1487,7 +1559,8 @@ def get_vehicle_mobile_de_detail(request, internal_id: int):
         "fuel_type_name": vehicle.fuel_type.name if vehicle.fuel_type else None,
         "power_kw": vehicle.power_kw,
         "sale_price": float(vehicle.sale_price) if vehicle.sale_price else None,
-        "sale_tax_percentage": float(vehicle.sale_tax.percentage) if (vehicle.sale_tax and vehicle.sale_tax.percentage) else 19.00,
+        "sale_tax_percentage": float(vehicle.sale_tax.percentage) if vehicle.sale_tax else 0.0,
+        "is_test_mode": bool(getattr(settings, 'MOBILE_DE_SIMULATOR', True)),
         "transmission": vehicle.transmission,
         "condition": vehicle.condition or "USED",
         "hu_date": vehicle.hu_date,
@@ -1725,42 +1798,55 @@ def get_all_choices(request, vehicle_id: Optional[int] = Query(None)):
         taken_keys_q = taken_keys_q & ~Q(vehicle__id=vehicle_id)
         
     available_keys = KeyNumber.objects.filter(business=business, is_active=True).exclude(taken_keys_q)
-    
+
     v_filter = Q(vehicles__business=business)
     t_filter = Q(transactions__business=business)
     le_filter = Q(legal_entities__business=business)
-    
+
+    # When editing a car, also return the choices that car already uses even if they were
+    # deactivated later, so its page keeps showing them (marked inactive via "is_active").
+    current_vehicle = Vehicle.objects.filter(business=business, id=vehicle_id).first() if vehicle_id else None
+
+    def offered(*fk_fields):
+        """Active choices, plus the ones the current car uses through the given fields."""
+        q = Q(is_active=True)
+        if current_vehicle is not None:
+            ids = [getattr(current_vehicle, f) for f in fk_fields if getattr(current_vehicle, f)]
+            if ids:
+                q |= Q(id__in=ids)
+        return q
+
     return {
-        "branches": list(Branch.objects.filter(business=business, is_active=True).annotate(
+        "branches": list(Branch.objects.filter(offered('branch_id'), business=business).annotate(
             usage_count=Count('branch_vehicles', filter=Q(branch_vehicles__business=business))
         ).order_by('-usage_count', 'name').values('id', 'name', 'address', 'is_active')),
-        "vehicle_types": list(VehicleType.objects.filter(business=business, is_active=True).annotate(
+        "vehicle_types": list(VehicleType.objects.filter(offered('vehicle_type_id'), business=business).annotate(
             usage_count=Count('vehicles', filter=v_filter)
-        ).order_by('-usage_count', 'name').values('id', 'name', 'mobile_de_mapping', 'is_protected')),
-        "body_types": list(BodyType.objects.filter(business=business, is_active=True).annotate(
+        ).order_by('-usage_count', 'name').values('id', 'name', 'mobile_de_mapping', 'is_protected', 'is_active')),
+        "body_types": list(BodyType.objects.filter(offered('body_type_id'), business=business).annotate(
             usage_count=Count('vehicles', filter=v_filter)
-        ).order_by('-usage_count', 'name').values('id', 'name', 'mobile_de_mapping', 'vehicle_classes', 'is_protected')),
-        "makes": list(Make.objects.filter(business=business, is_active=True).annotate(
+        ).order_by('-usage_count', 'name').values('id', 'name', 'mobile_de_mapping', 'vehicle_classes', 'is_protected', 'is_active')),
+        "makes": list(Make.objects.filter(offered('make_id'), business=business).annotate(
             usage_count=Count('vehicles', filter=v_filter)
-        ).order_by('-usage_count', 'name').values('id', 'name', 'mobile_de_mapping', 'vehicle_classes', 'is_protected')),
-        "colors": list(Color.objects.filter(business=business, is_active=True).annotate(
+        ).order_by('-usage_count', 'name').values('id', 'name', 'mobile_de_mapping', 'vehicle_classes', 'is_protected', 'is_active')),
+        "colors": list(Color.objects.filter(offered('color_id'), business=business).annotate(
             usage_count=Count('vehicles', filter=v_filter)
-        ).order_by('-usage_count', 'name').values('id', 'name', 'mobile_de_mapping', 'is_protected')),
-        "fuel_types": list(FuelType.objects.filter(business=business, is_active=True).annotate(
+        ).order_by('-usage_count', 'name').values('id', 'name', 'mobile_de_mapping', 'is_protected', 'is_active')),
+        "fuel_types": list(FuelType.objects.filter(offered('fuel_type_id'), business=business).annotate(
             usage_count=Count('vehicles', filter=v_filter)
-        ).order_by('-usage_count', 'name').values('id', 'name', 'mobile_de_mapping', 'vehicle_classes', 'is_protected')),
-        "damage_types": list(DamageType.objects.filter(business=business, is_active=True).annotate(
+        ).order_by('-usage_count', 'name').values('id', 'name', 'mobile_de_mapping', 'vehicle_classes', 'is_protected', 'is_active')),
+        "damage_types": list(DamageType.objects.filter(offered('damage_type_id'), business=business).annotate(
             usage_count=Count('vehicles', filter=v_filter)
-        ).order_by('-usage_count', 'name').values('id', 'name')),
-        "doors": list(DoorsChoice.objects.filter(business=business, is_active=True).annotate(
+        ).order_by('-usage_count', 'name').values('id', 'name', 'is_active')),
+        "doors": list(DoorsChoice.objects.filter(offered('doors_id'), business=business).annotate(
             usage_count=Count('vehicles', filter=v_filter)
-        ).order_by('-usage_count', 'name').values('id', 'name', 'mobile_de_mapping', 'vehicle_classes', 'is_protected')),
-        "payment_methods": list(PaymentMethod.objects.filter(business=business, is_active=True).annotate(
+        ).order_by('-usage_count', 'name').values('id', 'name', 'mobile_de_mapping', 'vehicle_classes', 'is_protected', 'is_active')),
+        "payment_methods": list(PaymentMethod.objects.filter(offered('buy_payment_method_id', 'sale_payment_method_id'), business=business).annotate(
             usage_count=Count('transactions', filter=t_filter)
-        ).order_by('-usage_count', 'name').values('id', 'name', 'applies_to_buy', 'applies_to_sale', 'applies_to_transactions')),
-        "tax_percentages": list(TaxPercentage.objects.filter(business=business, is_active=True).annotate(
+        ).order_by('-usage_count', 'name').values('id', 'name', 'applies_to_buy', 'applies_to_sale', 'applies_to_transactions', 'is_active')),
+        "tax_percentages": list(TaxPercentage.objects.filter(offered('buy_tax_id', 'sale_tax_id'), business=business).annotate(
             usage_count=Count('buy_vehicles', filter=Q(buy_vehicles__business=business)) + Count('sale_vehicles', filter=Q(sale_vehicles__business=business))
-        ).order_by('-usage_count', 'percentage', 'name').values('id', 'name', 'percentage', 'is_no_tax')),
+        ).order_by('-usage_count', 'percentage', 'name').values('id', 'name', 'percentage', 'is_no_tax', 'is_active')),
         "legal_entities": list(LegalEntity.objects.filter(business=business).exclude(status='inactive').annotate(
             address_city_name=F('address_city__name'),
             address_country_name=F('address_country__name'),
@@ -1799,15 +1885,21 @@ def get_all_choices(request, vehicle_id: Optional[int] = Query(None)):
 
 
 @router.get("/choices/models/{make_id}", response=List[VehicleModelOut])
-def get_models_for_make(request, make_id: int):
-    """Get models for a specific make"""
+def get_models_for_make(request, make_id: int, vehicle_id: Optional[int] = Query(None)):
+    """Get models for a specific make (plus the edited car's own model, even if deactivated)"""
     business = get_user_business(request)
     v_filter = Q(vehicles__business=business)
-    
+
+    offered = Q(is_active=True)
+    if vehicle_id:
+        current_model_id = Vehicle.objects.filter(business=business, id=vehicle_id).values_list('model_id', flat=True).first()
+        if current_model_id:
+            offered |= Q(id=current_model_id)
+
     models = VehicleModel.objects.filter(
+        offered,
         make_id=make_id,
         business=business,
-        is_active=True
     ).select_related('make').annotate(
         usage_count=Count('vehicles', filter=v_filter)
     ).order_by('-usage_count', 'name')
@@ -1820,6 +1912,7 @@ def get_models_for_make(request, make_id: int):
             "make_name": m.make.name,
             "vehicle_classes": m.vehicle_classes or [],
             "mobile_de_mapping": m.mobile_de_mapping,
+            "is_active": m.is_active,
         }
         for m in models
     ]
@@ -2318,7 +2411,9 @@ def create_choice(
     if choice_type == 'tax_percentage':
         if percentage is None:
             return 400, {"detail": "Percentage is required for tax_percentage"}
-        
+        if not (Decimal("0") <= percentage <= Decimal("100")):
+            return 400, {"detail": "Tax percentage must be between 0 and 100."}
+
         # Check for duplicate
         if TaxPercentage.objects.filter(business=business, name=name).exists():
             return 400, {"detail": f"Tax percentage '{name}' already exists"}
@@ -2566,10 +2661,11 @@ def deactivate_choice(request, choice_type: str, choice_id: int, force_cascade: 
         if choice_type == 'key_number' and hasattr(choice, 'vehicle') and choice.vehicle:
             choice.vehicle = None
             
+        # Cascade purge is not offered for choices (agreed 25 Nov 2026): it rewrote old records
+        # such as the tax of sold cars. A choice in use can only be deactivated.
         if force_cascade:
-            execute_cascade_delete(business, "choice", choice_id, choice_type)
-            return {"success": True, "message": "Choice permanently deleted (cascade purge)", "action": "deleted"}
-        
+            return 400, {"detail": "Cascade purge is not available for choices. A choice that is in use can only be deactivated."}
+
         # Check if choice can be permanently deleted
         dep_check = check_entity_dependencies(business, "choice", choice_id, choice_type)
         if dep_check["can_hard_delete"]:
@@ -2677,6 +2773,21 @@ def update_choice(request, choice_type: str, choice_id: int, payload: ChoiceUpda
         if getattr(choice, 'is_protected', False):
             return 400, {"detail": "System-protected choices cannot be modified."}
 
+        # The protected no-tax / margin-tax rates cannot be renamed or changed (same list as deactivation)
+        if choice_type == 'tax_percentage':
+            if getattr(choice, 'is_no_tax', False) or choice.name in ['0% Steuerfrei', 'Differenzbesteuerung gem. § 25a UStG', 'No Tax']:
+                return 400, {"detail": "System-protected choices cannot be modified."}
+            if payload.percentage is not None and not (Decimal("0") <= Decimal(str(payload.percentage)) <= Decimal("100")):
+                return 400, {"detail": "Tax percentage must be between 0 and 100."}
+            # Decision 7 (26 Nov 2026): once a car uses a rate, its percentage is locked, so past sales keep
+            # their net price. Renaming is still allowed. Make a new rate for a new percentage.
+            if (
+                payload.percentage is not None
+                and Decimal(str(payload.percentage)) != Decimal(str(choice.percentage))
+                and Vehicle.objects.filter(business=business).filter(Q(buy_tax=choice) | Q(sale_tax=choice)).exists()
+            ):
+                return 400, {"detail": "This tax rate is used by cars, so its percentage cannot be changed. Create a new tax rate instead."}
+
         # Check for duplicate name (excluding self)
         if choice_type == 'vehicle_model':
             if VehicleModel.objects.filter(make=choice.make, name=new_name).exclude(id=choice_id).exists():
@@ -2688,6 +2799,7 @@ def update_choice(request, choice_type: str, choice_id: int, payload: ChoiceUpda
             if model_class.objects.filter(business=business, name=new_name).exclude(id=choice_id).exists():
                 return 400, {"detail": f"'{new_name}' already exists."}
 
+        old_name = choice.name
         choice.name = new_name
         
         # Handle tax percentage
@@ -2785,6 +2897,11 @@ def update_choice(request, choice_type: str, choice_id: int, payload: ChoiceUpda
             choice.vehicle_classes = payload.vehicle_classes
 
         choice.save()
+
+        # Decision 7: transactions store banks, currencies, categories and subcategories as text too;
+        # a rename carries through to them so filters and lists keep finding the old rows
+        if old_name != new_name:
+            rename_transaction_texts(business, choice_type, choice, old_name, new_name)
         
         # Log the update action
         log_activity(
@@ -3035,7 +3152,7 @@ def update_legal_entity(request, internal_id: int, payload: LegalEntityUpdate):
 
 
 @router.post("/legal-entities/{internal_id}/deactivate", response={200: SuccessResponse, 403: ErrorResponse, 404: ErrorResponse})
-@router.delete("/legal-entities/{internal_id}", response={200: SuccessResponse, 403: ErrorResponse, 404: ErrorResponse})
+@router.delete("/legal-entities/{internal_id}", response={200: SuccessResponse, 400: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse})
 def deactivate_legal_entity(request, internal_id: int, force_cascade: bool = False):
     """Conditionally delete a legal entity (hard delete if zero history, else soft-delete to inactive or cascade purge)"""
     business = get_user_business(request)
@@ -3043,23 +3160,10 @@ def deactivate_legal_entity(request, internal_id: int, force_cascade: bool = Fal
     entity = get_object_or_404(LegalEntity, business=business, internal_id=internal_id)
     dep_check = check_entity_dependencies(business, "legal_entity", internal_id)
     
+    # Decision 8 (26 Nov 2026): no cascade purge for people and companies. With history they are
+    # deactivated; without history the normal delete below removes them.
     if force_cascade:
-        if not getattr(request.user, 'is_manager', False):
-            return 403, {"detail": "Only managers can execute a cascade permanent deletion."}
-        res = execute_cascade_delete(business, "legal_entity", internal_id)
-        log_activity(
-            request,
-            action='permanent_delete_cascade',
-            entity_type='legal_entity',
-            entity_id=internal_id,
-            entity_name=entity.name,
-            details={
-                "en": f"Legal entity #{internal_id} permanently deleted (cascade purge)",
-                "de": f"Rechtsträger #{internal_id} endgültig gelöscht (Kaskaden-Löschung)",
-                "purged_counts": res.get("purged_counts", {})
-            }
-        )
-        return {"success": True, "message": "Legal entity and linked records permanently deleted", "action": "deleted"}
+        return 400, {"detail": "Cascade purge is not allowed for people and companies. They can only be deactivated."}
 
     if dep_check["can_hard_delete"]:
         entity_name = entity.name

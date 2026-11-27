@@ -5,12 +5,9 @@ import {
     DollarSign,
     Package,
     Timer,
-    Target,
     Loader2,
     AlertCircle,
     BarChart3,
-    Trophy,
-    ArrowUpRight,
 } from "lucide-react"
 import {
     BarChart,
@@ -29,11 +26,11 @@ import { useTranslation } from "react-i18next"
 import { useDashboard } from "@/hooks/useDashboard"
 import { formatCurrency } from "@/lib/utils"
 import {
-    formatPercent,
     formatDays,
 } from "@/lib/vehicleFinancials"
-import { FinancialSummaryTable } from "@/components/transactions/FinancialSummaryTable"
 // Types imported via useDashboard return type
+// ROI, profit distribution and the net/tax/gross breakdown table were removed on 25 Nov 2026 (numbers audit);
+// their code is kept in .agents/artifacts/numbers-audit/retired-metrics.md
 
 /**
  * Dashboard page — KPI-driven financial overview
@@ -131,7 +128,7 @@ export function DashboardPage() {
             </div>
 
             {/* Top KPI Row */}
-            <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-3 grid-cols-2 lg:grid-cols-3">
                 <KPICard
                     icon={Car}
                     label={t("dashboard.totalVehicles", "Total Vehicles")}
@@ -155,16 +152,6 @@ export function DashboardPage() {
                     subLabel={t("dashboard.avgPerVehicle", { val: d.profit_distribution.avg_profit !== null ? formatCurrency(d.profit_distribution.avg_profit) : "—", defaultValue: `avg ${d.profit_distribution.avg_profit !== null ? formatCurrency(d.profit_distribution.avg_profit) : "—"} / vehicle` })}
                     color={d.total_profit >= 0 ? "text-[#318d6c] font-mono font-bold" : "text-[#d23a69] font-mono font-bold"}
                     bgColor={d.total_profit >= 0 ? "bg-emerald-50 dark:bg-emerald-900/30" : "bg-rose-50 dark:bg-rose-900/30"}
-                    equation="Σ (saleNet − buyNet)"
-                />
-                <KPICard
-                    icon={Target}
-                    label={t("dashboard.overallRoi", "Overall ROI")}
-                    value={d.overall_roi !== null ? formatPercent(d.overall_roi) : "—"}
-                    subLabel={`${t("dashboard.margin", "Margin:")} ${d.overall_margin !== null ? formatPercent(d.overall_margin) : "—"}`}
-                    color={d.overall_roi !== null && d.overall_roi >= 0 ? "text-[#318d6c] font-mono font-bold" : "text-[#d23a69] font-mono font-bold"}
-                    bgColor={d.overall_roi !== null && d.overall_roi >= 0 ? "bg-emerald-50 dark:bg-emerald-900/30" : "bg-rose-50 dark:bg-rose-900/30"}
-                    equation="profit ÷ cost × 100"
                 />
             </div>
 
@@ -324,72 +311,7 @@ export function DashboardPage() {
                 </div>
             )}
 
-            {/* Financial Breakdown */}
-            <div className="space-y-3">
-                <div className="flex items-center justify-between px-1">
-                    <div className="flex items-center gap-2">
-                        <DollarSign className="h-4 w-4 text-gray-600 dark:text-muted-foreground" />
-                        <h3 className="text-xs font-semibold text-gray-600 dark:text-muted-foreground uppercase tracking-wider">
-                            {t("dashboard.financialBreakdown", "Financial Performance Breakdown")}
-                        </h3>
-                    </div>
-                    <div className="h-px flex-1 mx-4 bg-gray-200 dark:border-border/40" />
-                </div>
-                <div className="rounded-lg border border-gray-200 dark:border-border bg-white dark:bg-card p-2 shadow-xs">
-                    <FinancialSummaryTable summary={d.financial_breakdown} />
-                </div>
-            </div>
-
-            {/* Bottom Row — Profit Distribution + Top Vehicles */}
-            <div className="grid gap-3 lg:grid-cols-2">
-                {/* Profit Distribution */}
-                <div className="rounded-lg border border-gray-200 dark:border-border bg-white dark:bg-card p-4 shadow-xs">
-                    <h3 className="text-xs font-semibold text-gray-600 dark:text-muted-foreground mb-3 uppercase tracking-wider">
-                        {t("dashboard.profitDistribution", "Profit Distribution")}
-                    </h3>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        <MiniStat label={t("dashboard.highest", "Highest")} value={d.profit_distribution.highest !== null ? formatCurrency(d.profit_distribution.highest) : "—"} color="text-[#318d6c] font-mono font-bold" />
-                        <MiniStat label={t("dashboard.lowest", "Lowest")} value={d.profit_distribution.lowest !== null ? formatCurrency(d.profit_distribution.lowest) : "—"} color={d.profit_distribution.lowest !== null && d.profit_distribution.lowest >= 0 ? "text-[#318d6c] font-mono font-bold" : "text-[#d23a69] font-mono font-bold"} />
-                        <MiniStat label={t("dashboard.avgProfit", "Avg Profit")} value={d.profit_distribution.avg_profit !== null ? formatCurrency(d.profit_distribution.avg_profit) : "—"} color={d.profit_distribution.avg_profit !== null && d.profit_distribution.avg_profit >= 0 ? "text-[#318d6c] font-mono font-bold" : "text-[#d23a69] font-mono font-bold"} />
-                        <MiniStat label={t("dashboard.avgMargin", "Avg Margin")} value={d.profit_distribution.avg_margin !== null ? formatPercent(d.profit_distribution.avg_margin) : "—"} color="text-blue-600 dark:text-blue-400 font-mono font-bold" />
-                    </div>
-                </div>
-
-                {/* Top Performers */}
-                {d.top_vehicles.length > 0 && (
-                    <div className="rounded-lg border border-gray-200 dark:border-border bg-white dark:bg-card p-4 shadow-xs">
-                        <h3 className="text-xs font-semibold text-gray-600 dark:text-muted-foreground mb-3 uppercase tracking-wider flex items-center gap-1.5">
-                            <Trophy className="h-3.5 w-3.5 text-amber-500" />
-                            {t("dashboard.topPerformers", "Top Performers")}
-                        </h3>
-                        <div className="space-y-1">
-                            {d.top_vehicles.slice(0, 5).map((v, i) => (
-                                <Link
-                                    key={v.internal_id}
-                                    to={`${basePath}/vehicles/${v.internal_id}/edit`}
-                                    className="flex items-center justify-between rounded-md px-2.5 py-1.5 hover:bg-gray-50 dark:hover:bg-muted/50 transition-colors group text-xs"
-                                >
-                                    <div className="flex items-center gap-2 min-w-0">
-                                        <span className="text-gray-400 dark:text-muted-foreground font-mono w-4 text-right">{i + 1}.</span>
-                                        <span className="text-gray-900 dark:text-foreground font-medium truncate">
-                                            #{v.internal_id} {v.make} {v.model}
-                                        </span>
-                                    </div>
-                                    <div className="flex items-center gap-3 flex-shrink-0">
-                                        <span className={`font-bold font-mono ${v.profit >= 0 ? "text-[#318d6c]" : "text-[#d23a69]"}`}>
-                                            {formatCurrency(v.profit)}
-                                        </span>
-                                        {v.margin !== null && (
-                                            <span className="text-gray-500 dark:text-muted-foreground font-mono">{formatPercent(v.margin)}</span>
-                                        )}
-                                        <ArrowUpRight className="h-3 w-3 text-gray-300 group-hover:text-gray-600 dark:text-muted-foreground/0 dark:group-hover:text-muted-foreground transition-colors" />
-                                    </div>
-                                </Link>
-                            ))}
-                        </div>
-                    </div>
-                )}
-            </div>
+            {/* "Top performers" list removed on 26 Nov 2026 (decision 6); code in .agents/artifacts/numbers-audit/retired-metrics.md */}
         </div>
     )
 }
@@ -426,15 +348,6 @@ function KPICard({ icon: Icon, label, value, subLabel, color, bgColor, equation 
                     )}
                 </div>
             </div>
-        </div>
-    )
-}
-
-function MiniStat({ label, value, color }: { label: string; value: string; color: string }) {
-    return (
-        <div>
-            <p className="text-[10px] uppercase tracking-wider text-gray-500 dark:text-muted-foreground font-medium mb-0.5">{label}</p>
-            <p className={`text-base leading-tight ${color}`}>{value}</p>
         </div>
     )
 }

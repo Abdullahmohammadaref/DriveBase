@@ -257,18 +257,17 @@ class VehicleDeleteApiTests(BaseTestCase):
         )
         tx_id = tx.internal_id
 
-        # 1. Test unlink_delete: preserves transaction as standalone record
+        # Decision 8 (26 Nov 2026): a vehicle with history can only be deactivated. Unlink-delete and
+        # cascade purge are refused and change nothing (this test used to expect both to delete).
+        # 1. unlink_delete is refused: vehicle and link stay
         response_unlink = self.client.delete(f"/api/vehicles/{v_id}?unlink_delete=true")
-        self.assertEqual(response_unlink.status_code, 200)
-        self.assertEqual(response_unlink.json().get("action"), "deleted")
-
-        # Verify vehicle is deleted, and transaction is safely preserved with vehicle=None
-        self.assertFalse(Vehicle.objects.filter(business=self.business_a, internal_id=v_id).exists())
+        self.assertEqual(response_unlink.status_code, 400)
+        self.assertTrue(Vehicle.objects.filter(business=self.business_a, internal_id=v_id).exists())
         tx.refresh_from_db()
-        self.assertIsNone(tx.vehicle)
+        self.assertEqual(tx.vehicle_id, test_v.id)
         self.assertEqual(tx.amount, Decimal("250.00"))
 
-        # 2. Test force_cascade: permanently purges vehicle AND all connected transactions
+        # 2. force_cascade is refused: vehicle and its transaction stay
         v_cascade = Vehicle.objects.create(
             business=self.business_a,
             branch=self.branch_a,
@@ -288,10 +287,14 @@ class VehicleDeleteApiTests(BaseTestCase):
         tx_casc_id = tx_cascade.internal_id
 
         response_cascade = self.client.delete(f"/api/vehicles/{v_casc_id}?force_cascade=true")
-        self.assertEqual(response_cascade.status_code, 200)
-        self.assertEqual(response_cascade.json().get("action"), "deleted")
-        self.assertFalse(Vehicle.objects.filter(business=self.business_a, internal_id=v_casc_id).exists())
-        self.assertFalse(Transaction.objects.filter(business=self.business_a, internal_id=tx_casc_id).exists())
+        self.assertEqual(response_cascade.status_code, 400)
+        self.assertTrue(Vehicle.objects.filter(business=self.business_a, internal_id=v_casc_id).exists())
+        self.assertTrue(Transaction.objects.filter(business=self.business_a, internal_id=tx_casc_id).exists())
+
+        # 3. A plain delete deactivates it
+        response_plain = self.client.delete(f"/api/vehicles/{v_casc_id}")
+        self.assertEqual(response_plain.status_code, 200)
+        self.assertEqual(response_plain.json().get("action"), "deactivated")
 
     def test_delete_vehicle_force_cascade_requires_manager(self):
         self.login_employee_a()
@@ -907,12 +910,18 @@ class LegalEntityDeleteApiTests(BaseTestCase):
         self.assertFalse(data["can_hard_delete"])
         self.assertGreaterEqual(data["dependencies_count"], 1)
 
-        # Force cascade delete
+        # Decision 8 (26 Nov 2026): no cascade purge for people and companies (this test used to expect
+        # the purge). It is refused and the vehicle keeps its seller.
         del_res = self.client.delete(f"/api/legal-entities/{entity.internal_id}?force_cascade=true")
-        self.assertEqual(del_res.status_code, 200)
-        self.assertFalse(LegalEntity.objects.filter(business=self.business_a, internal_id=entity.internal_id).exists())
+        self.assertEqual(del_res.status_code, 400)
+        self.assertTrue(LegalEntity.objects.filter(business=self.business_a, internal_id=entity.internal_id).exists())
         self.vehicle_a.refresh_from_db()
-        self.assertIsNone(self.vehicle_a.seller)
+        self.assertEqual(self.vehicle_a.seller_id, entity.id)
+
+        # A plain delete deactivates it
+        plain_res = self.client.delete(f"/api/legal-entities/{entity.internal_id}")
+        self.assertEqual(plain_res.status_code, 200)
+        self.assertEqual(plain_res.json().get("action"), "deactivated")
 
 
 class ChoiceDeleteApiTests(BaseTestCase):
@@ -935,10 +944,18 @@ class ChoiceDeleteApiTests(BaseTestCase):
         self.assertEqual(res_co.json()["dependencies_count"], 1)
 
         # Cascade delete country
+        # Changed 25 Nov 2026 (numbers audit, agreed rule): cascade purge is refused for choices;
+        # a choice in use can only be deactivated, and nothing that uses it is removed.
         del_co = self.client.delete(f"/api/choices/country/{co.id}?force_cascade=true")
-        self.assertEqual(del_co.status_code, 200)
-        self.assertFalse(Country.objects.filter(id=co.id).exists())
-        self.assertFalse(City.objects.filter(id=ci.id).exists())
+        self.assertEqual(del_co.status_code, 400)
+        self.assertTrue(Country.objects.filter(id=co.id).exists())
+        self.assertTrue(City.objects.filter(id=ci.id).exists())
+
+        deact_co = self.client.delete(f"/api/choices/country/{co.id}")
+        self.assertEqual(deact_co.status_code, 200)
+        self.assertEqual(deact_co.json()["action"], "deactivated")
+        self.assertFalse(Country.objects.get(id=co.id).is_active)
+        self.assertTrue(City.objects.filter(id=ci.id).exists())
 
 
 # =============================================================================

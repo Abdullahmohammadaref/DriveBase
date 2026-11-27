@@ -6,6 +6,7 @@ import { useEffect } from "react"
 import { useTranslation } from "react-i18next"
 import { AuthProvider, useAuth } from "@/lib/auth"
 import { ProtectedRoute, PublicOnlyRoute, RootRedirect } from "@/components/layout/ProtectedRoute"
+import { getHomePath } from "@/lib/homePath"
 import { AuthLayout } from "@/components/auth/AuthLayout"
 import { AppLayout } from "@/components/layout/AppLayout"
 import { LoginPage } from "@/pages/auth/LoginPage"
@@ -113,8 +114,8 @@ function AppRoutes() {
       {/* Protected routes - with explicit locale */}
       <Route path="/:business_slug/:locale/*" element={<ProtectedRoute />}>
         <Route element={<LocaleWrapper><AppLayout /></LocaleWrapper>}>
-          {/* Dashboard */}
-          <Route index element={<Navigate to="dashboard" replace />} />
+          {/* Dashboard (start page is the vehicles page since 26 Nov 2026) */}
+          <Route index element={<Navigate to="vehicles" replace />} />
           <Route path="dashboard" element={<DashboardPage />} />
 
           {/* Vehicles */}
@@ -142,14 +143,17 @@ function AppRoutes() {
 
           {/* Activity Logs */}
           <Route path="activity-logs" element={<ActivityLogsPage />} />
+
+          {/* Unknown page inside the app -> start page (vehicles) */}
+          <Route path="*" element={<HomeRedirect />} />
         </Route>
       </Route>
 
       {/* Protected routes - default locale (German, no locale in URL) */}
       <Route path="/:business_slug/*" element={<ProtectedRoute />}>
         <Route element={<LocaleWrapper><AppLayout /></LocaleWrapper>}>
-          {/* Dashboard */}
-          <Route index element={<Navigate to="dashboard" replace />} />
+          {/* Dashboard (start page is the vehicles page since 26 Nov 2026) */}
+          <Route index element={<Navigate to="vehicles" replace />} />
           <Route path="dashboard" element={<DashboardPage />} />
 
           {/* Vehicles */}
@@ -177,6 +181,9 @@ function AppRoutes() {
 
           {/* Activity Logs */}
           <Route path="activity-logs" element={<ActivityLogsPage />} />
+
+          {/* Unknown page inside the app -> start page (vehicles) */}
+          <Route path="*" element={<HomeRedirect />} />
         </Route>
       </Route>
 
@@ -201,11 +208,19 @@ function PlaceholderPage({ title }: { title: string }) {
   )
 }
 
+/** Sends an unknown page inside the app to the start page (vehicles), keeping the language */
+function HomeRedirect() {
+  const { user } = useAuth()
+  const { i18n } = useTranslation()
+  if (!user?.business_slug) return <Navigate to="/login" replace />
+  return <Navigate to={getHomePath(user.business_slug, i18n.language)} replace />
+}
+
 function NotFoundPage() {
   const { t } = useTranslation()
   const { isAuthenticated, user } = useAuth()
   const homePath = isAuthenticated && user?.business_slug
-    ? `/${user.business_slug}/dashboard`
+    ? `/${user.business_slug}/vehicles`
     : "/login"
 
   return (
@@ -214,7 +229,7 @@ function NotFoundPage() {
         <h1 className="text-4xl font-bold text-foreground mb-2">404</h1>
         <p className="text-muted-foreground mb-4">{t('common.pageNotFound')}</p>
         <Link to={homePath} className="text-primary hover:underline">
-          {isAuthenticated ? t('nav.dashboard', 'Go to Dashboard') : t('common.goToLogin', 'Go to Login')}
+          {isAuthenticated ? t('nav.vehicles', 'Vehicles') : t('common.goToLogin', 'Go to Login')}
         </Link>
       </div>
     </div>

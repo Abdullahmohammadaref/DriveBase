@@ -22,6 +22,7 @@
         "models": "Modeller"
     },
     "vehicles": {
+        "statusChangeNotAvailable": "Durum değişikliği mümkün değil",
         "editTitle": "Düzenle"
     },
     "ui": {
@@ -54,6 +55,15 @@
         "backToLogin": "Girişe Dön"
     },
     "common": {
+        "currentZoom": "Geçerli yakınlaştırma: %{{zoom}}",
+        "zoomIn": "Yakınlaştır",
+        "zoomOut": "Uzaklaştır",
+        "uploading": "Yükleniyor...",
+        "nextReviewItem": "Sonraki inceleme öğesi",
+        "previousReviewItem": "Önceki inceleme öğesi",
+        "nextItem": "Sonraki {{label}}",
+        "previousItem": "Önceki {{label}}",
+        "record": "Kayıt",
         "notifications": "Bildirimler",
         "switchToLight": "Açık moda geç",
         "switchToDark": "Koyu moda geç",
@@ -191,7 +201,8 @@
         "errorCreate": "Çalışan oluşturulamadı. Kullanıcı adı zaten mevcut olabilir."
     },
     "choices": {
-        "goToVehicle": "Araca git"
+        "goToVehicle": "Araca git",
+        "inactive": "İnaktif"
     },
     "autosave": {
         "enabled": "Otomatik kaydetme etkin",
@@ -319,5 +330,11 @@
     },
     "activityLogs": {
         "system": "Sistem"
+    },
+    "vehicleForm": {
+        "taxOnMargin": "Kâr marjı üzerinden KDV",
+        "neededInStage": "Bu alan bu aşamada gereklidir. Eski değer geri yüklendi.",
+        "clickOrDrag": "Tıklayın veya sürükleyin",
+        "vehiclePhoto": "Araç fotoğrafı"
     }
 }

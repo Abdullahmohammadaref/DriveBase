@@ -372,11 +372,11 @@ export function TransactionForm({
     }, [handleAutoSave])
 
     // Calculate price breakdown
-    const netAmount = formData.amount || 0
-    const taxRate = formData.tax || 0
-    // Compute tax such that Net - Tax = Gross
-    const taxAmount = -(netAmount * (taxRate / 100))
-    const grossAmount = netAmount - taxAmount
+    // The bank amount is the gross amount (what actually moved); net and VAT are contained in it
+    const grossAmount = Number(formData.amount) || 0
+    const taxRate = Number(formData.tax) || 0
+    const netAmount = taxRate ? Math.round((grossAmount / (1 + taxRate / 100) + Number.EPSILON) * 100) / 100 : grossAmount
+    const taxAmount = Math.round((grossAmount - netAmount) * 100) / 100
 
     // Extract currency code/symbol from currency name format: "Name (CODE)" or "Name (Symbol)"
     // Examples: "Euro (EUR)" → EUR, "US Dollar (USD)" → USD, "Saudi Riyal (﷼)" → ﷼
@@ -408,7 +408,7 @@ export function TransactionForm({
     // Helper for formatting currency - uses selected currency
     const formatMoney = (amount: number) => {
         try {
-            return new Intl.NumberFormat("en-US", {
+            return new Intl.NumberFormat("de-DE", {
                 style: "currency",
                 currency: currencyCode,
                 minimumFractionDigits: 2,
@@ -416,12 +416,12 @@ export function TransactionForm({
             }).format(amount)
         } catch {
             // Fallback if invalid currency code (e.g., when symbol is used instead of ISO code)
-            // Format manually with the symbol/code prepended
-            const formatted = new Intl.NumberFormat("en-US", {
+            // Format manually with the symbol/code after the amount, the German way ("12.666,00 €")
+            const formatted = new Intl.NumberFormat("de-DE", {
                 minimumFractionDigits: 2,
                 maximumFractionDigits: 2,
             }).format(amount)
-            return `${currencyCode} ${formatted}`
+            return `${formatted} ${currencyCode}`
         }
     }
 
@@ -996,7 +996,7 @@ export function TransactionForm({
                                 <div className="px-5 pt-5 pb-0">
                                     <div className="flex flex-row flex-wrap items-center gap-x-4 gap-y-1 min-w-0 rounded-md border p-2 shadow-sm transition-colors bg-background border-border/40 hover:border-border/80 w-full mb-2">
                                         <div className="flex items-center gap-1.5">
-                                            <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold whitespace-nowrap">{t("vehicles.buyGross", "Gross")}</span>
+                                            <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold whitespace-nowrap">{t("vehicleForm.gross", "Gross")}</span>
                                             <span className={`text-sm font-bold ${getAmountColor(grossAmount)} whitespace-nowrap`}>
                                                 {formatMoney(grossAmount)}
                                             </span>

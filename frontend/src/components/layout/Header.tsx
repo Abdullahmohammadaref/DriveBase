@@ -133,14 +133,14 @@ export function Header({ sidebarCollapsed }: HeaderProps) {
                     <button
                         onClick={handleZoomOut}
                         className="text-gray-500 hover:text-gray-900 dark:text-muted-foreground dark:hover:text-foreground flex items-center justify-center transition-colors"
-                        title="Zoom Out"
+                        title={t("common.zoomOut", "Zoom out")}
                     >
                         <ZoomOut className="h-3.5 w-3.5" />
                     </button>
                     <div className="h-3 w-[1px] bg-gray-200 dark:bg-border" />
                     <span
                         className="text-[11px] font-semibold text-gray-700 dark:text-foreground select-none min-w-[32px] text-center"
-                        title={`Current Zoom: ${Math.round(uiScale * 100)}%`}
+                        title={t("common.currentZoom", { zoom: Math.round(uiScale * 100), defaultValue: `Current zoom: ${Math.round(uiScale * 100)}%` })}
                     >
                         {Math.round(uiScale * 100)}%
                     </span>
@@ -148,7 +148,7 @@ export function Header({ sidebarCollapsed }: HeaderProps) {
                     <button
                         onClick={handleZoomIn}
                         className="text-gray-500 hover:text-gray-900 dark:text-muted-foreground dark:hover:text-foreground flex items-center justify-center transition-colors"
-                        title="Zoom In"
+                        title={t("common.zoomIn", "Zoom in")}
                     >
                         <ZoomIn className="h-3.5 w-3.5" />
                     </button>

@@ -355,8 +355,9 @@ export function SmartDeleteModal({
                                 </div>
                             </label>
 
-                            {/* Option 2: Unlink All and Delete (Vehicles and Transactions ONLY) */}
-                            {isPeerEntity && (
+                            {/* Option 2: Unlink All and Delete. Transactions only: a vehicle with history can only be
+                                deactivated (decision 8, 26 Nov 2026) */}
+                            {entityType === "transaction" && (
                                 <label
                                     className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all ${
                                         selectedMode === "unlink_delete"
@@ -383,15 +384,16 @@ export function SmartDeleteModal({
                                             </Badge>
                                         </div>
                                         <p className="text-[11px] text-muted-foreground leading-relaxed">
-                                            {entityType === "vehicle"
-                                                ? t("common.smartDelete.optionUnlinkDeleteVehicleDesc", "Permanently delete this vehicle only. All connected transactions will be detached and safely preserved as standalone records in your general ledger.")
-                                                : t("common.smartDelete.optionUnlinkDeleteTxDesc", "Permanently delete this transaction only. The associated vehicle will remain completely intact.")}
+                                            {t("common.smartDelete.optionUnlinkDeleteTxDesc", "Permanently delete this transaction only. The associated vehicle will remain completely intact.")}
                                         </p>
                                     </div>
                                 </label>
                             )}
 
-                            {/* Option 3 (or Option 2 for Legal Entities/Choices): Cascade Purge All */}
+                            {/* Option 3 (or Option 2 for Legal Entities): Cascade Purge All */}
+                            {/* Not offered for choices (agreed 25 Nov 2026) nor for vehicles, people and companies with
+                                history (decision 8, 26 Nov 2026): they can only be deactivated */}
+                            {entityType === "transaction" && (
                             <label
                                 className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all ${
                                     selectedMode === "cascade"
@@ -418,14 +420,11 @@ export function SmartDeleteModal({
                                         </Badge>
                                     </div>
                                     <p className="text-[11px] text-rose-700/90 dark:text-rose-300/80 leading-relaxed font-normal">
-                                        {entityType === "vehicle"
-                                            ? t("common.smartDelete.optionCascadeVehicleDesc", "Permanently delete this vehicle AND permanently destroy all connected transactions and expenses from the database. Irreversible.")
-                                            : entityType === "transaction"
-                                            ? t("common.smartDelete.optionCascadeTxDesc", "Permanently delete this transaction and any linked dependencies from the database.")
-                                            : t("common.smartDelete.optionCascadeMasterDesc", "Permanently delete this item and purge or nullify all referencing records across the database.")}
+                                        {t("common.smartDelete.optionCascadeTxDesc", "Permanently delete this transaction and any linked dependencies from the database.")}
                                     </p>
                                 </div>
                             </label>
+                            )}
                         </div>
                     )}
 

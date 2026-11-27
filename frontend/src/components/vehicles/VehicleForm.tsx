@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from "react"
 import { useNavigate, useParams } from "react-router-dom"
-import { useForm } from "react-hook-form"
+import { useForm, type Path } from "react-hook-form"
 import { useTranslation } from "react-i18next"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useMutation, useQueryClient, useQuery } from "@tanstack/react-query"
@@ -32,7 +32,7 @@ import { useChoices, useModels, useNextVehicleId, useNextAvailableKey, vehicleKe
 import { getVehicleCreateSchema, getVehicleUpdateSchema, vehicleUpdateSchema, type VehicleCreateInput, type VehicleUpdateInput } from "@/lib/validations"
 import api, { ensureCsrfToken } from "@/lib/api"
 import { formatCurrency, cn } from "@/lib/utils"
-import { calcVehicleFinancials } from "@/lib/vehicleFinancials"
+import { calcVehicleFinancials, calcSaleTaxOnMargin } from "@/lib/vehicleFinancials"
 import { getBoolPref, saveBoolPref } from "@/lib/paginationPrefs"
 import { SmartDeleteModal } from "@/components/common/SmartDeleteModal"
 import type { VehicleDetail } from "@/types/vehicle"
@@ -61,14 +61,30 @@ interface VehicleFormProps {
 // Status values that unlock the Sale tab
 const SALE_ENABLED_STATUSES = ["ready_for_sale", "reserved", "sold"]
 
+// Fields a car always needs, and the extra ones a sold car needs. Emptying one of these is refused and
+// the old value is put back (same lists on the server: VEHICLE_ALWAYS_NEEDED / VEHICLE_NEEDED_WHEN_SOLD)
+const NEEDED_ALWAYS = new Set([
+    "branch_id", "vehicle_type_id", "make_id", "body_type_id", "doors_id", "color_id", "fuel_type_id",
+    "damage_type_id", "power_kw", "year_of_construction", "kilometer", "chassis_number",
+    "buy_price", "buy_date", "buy_payment_method_id", "seller_id",
+])
+const NEEDED_WHEN_SOLD = new Set(["sale_price", "sale_date", "sale_payment_method_id", "buyer_id"])
+const NUMBER_FIELDS = new Set(["power_kw", "year_of_construction", "kilometer", "buy_price", "sale_price"])
+
+// A field name of the vehicle form
+type VehicleFormField = Path<VehicleCreateInput | VehicleUpdateInput>
+
 // Valid status values type
 type VehicleStatus = "purchased" | "ready_for_sale" | "reserved" | "sold" | "inactive"
 
-function SectionTitle({ title, action }: { title: string; action?: React.ReactNode }) {
+function SectionTitle({ title, action, badge }: { title: string; action?: React.ReactNode; badge?: React.ReactNode }) {
     return (
         <div className="border-b border-gray-200 dark:border-border pb-1 mb-2.5 flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-300">
-                {title}
+            <span className="flex items-center gap-2 min-w-0">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-300">
+                    {title}
+                </span>
+                {badge}
             </span>
             {action}
         </div>
@@ -109,11 +125,13 @@ interface ModelSelectProps {
     error?: string
     isTypeSelected?: boolean
     activeVehicleClass?: string
+    /** When editing: the vehicle's database id, so its own (possibly deactivated) model stays listed */
+    vehicleId?: number
 }
 
-function ModelSelect({ makeId, value, onChange, error, isTypeSelected = true, activeVehicleClass }: ModelSelectProps) {
+function ModelSelect({ makeId, value, onChange, error, isTypeSelected = true, activeVehicleClass, vehicleId }: ModelSelectProps) {
     const { t } = useTranslation()
-    const { data: models, isLoading } = useModels(makeId)
+    const { data: models, isLoading } = useModels(makeId, vehicleId)
 
     const options = useMemo(() => {
         if (!models) return []
@@ -125,9 +143,10 @@ function ModelSelect({ makeId, value, onChange, error, isTypeSelected = true, ac
             })
             .map((model) => ({
                 id: model.id,
-                name: model.name,
+                // A deactivated model is only listed for the vehicle that already uses it
+                name: model.is_active === false ? `${model.name} (${t("choices.inactive", "Inactive")})` : model.name,
             }))
-    }, [models, activeVehicleClass])
+    }, [models, activeVehicleClass, t])
 
     return (
         <FieldWrapper label={t("vehicleForm.model", "Model")} error={error}>
@@ -163,6 +182,8 @@ interface TaxCalculationBreakdown {
     net: number | null
     taxRate: number
     hasValue: boolean
+    /** True when the VAT is only on the margin (car bought without VAT) */
+    onMargin?: boolean
 }
 
 function roundMoney(value: number) {
@@ -486,26 +507,55 @@ export function VehicleForm({
         else navigate(`${basePath}/vehicles`)
     }, [navigate, basePath])
 
-    const toOptions = useCallback((items: Array<{ id: number; name: string }> | undefined) =>
-        items?.map((item) => ({ id: item.id, name: item.name })) ?? [], [])
+    // A deactivated choice is only sent for the vehicle that already uses it; mark it so it is not mistaken for a normal option
+    const inactiveSuffix = useCallback((isActive?: boolean) =>
+        isActive === false ? ` (${t("choices.inactive", "Inactive")})` : "", [t])
 
-    const taxToOptions = useCallback((items: Array<{ id: number; name: string; percentage: number }> | undefined) =>
-        items?.map((item) => ({ id: item.id, name: `${item.name} (${item.percentage}%)` })) ?? [], [])
+    const toOptions = useCallback((items: Array<{ id: number; name: string; is_active?: boolean }> | undefined) =>
+        items?.map((item) => ({ id: item.id, name: `${item.name}${inactiveSuffix(item.is_active)}` })) ?? [], [inactiveSuffix])
+
+    const taxToOptions = useCallback((items: Array<{ id: number; name: string; percentage: number; is_active?: boolean }> | undefined) =>
+        items?.map((item) => ({ id: item.id, name: `${item.name} (${item.percentage}%)${inactiveSuffix(item.is_active)}` })) ?? [], [inactiveSuffix])
 
     const invalidateKeyChoiceCaches = useCallback(() => {
         queryClient.invalidateQueries({ queryKey: ["choices"] })
         queryClient.invalidateQueries({ queryKey: ["choices-management"] })
     }, [queryClient])
 
+    // --- Emptying a field (decision 2) ---
+    const isNeededInStage = useCallback((field: string) => {
+        const status = getValues("status") ?? vehicle?.status
+        return NEEDED_ALWAYS.has(field) || (status === "sold" && NEEDED_WHEN_SOLD.has(field))
+    }, [getValues, vehicle?.status])
+
+    /** Puts the stored value back when a needed field was emptied. Returns true if it did. */
+    const restoreNeededField = useCallback((field: string) => {
+        if (!isEditing || !vehicle || !isNeededInStage(field)) return false
+        const oldValue = (vehicle as unknown as Record<string, unknown>)[field]
+        if (oldValue === null || oldValue === undefined || oldValue === "") return false
+        const restored = NUMBER_FIELDS.has(field) ? Number(oldValue) : oldValue
+        setValue(field as VehicleFormField, restored as never)
+        setMutationError(t("vehicleForm.neededInStage", "This field is needed in this stage. The old value was put back."))
+        return true
+    }, [isEditing, vehicle, isNeededInStage, setValue, t])
+
+    const handleBlurNeeded = useCallback((field: string) => {
+        const value = getValues(field as VehicleFormField) as unknown
+        if (value === null || value === undefined || value === "" || Number.isNaN(value)) {
+            restoreNeededField(field)
+        }
+    }, [getValues, restoreNeededField])
+
     const handleDropdownChange = useCallback((field: string, value: number | string | null | undefined) => {
+        if ((value === null || value === undefined || value === 0) && restoreNeededField(field)) return
         setValue(field as any, value as any)
         if (isEditing && onAutoSave && !isInitializingRef.current) {
-            onAutoSave({ [field]: value } as Partial<VehicleUpdateInput>)
+            onAutoSave({ [field]: value ?? null } as Partial<VehicleUpdateInput>)
         }
         if (field === "key_number_id") {
             invalidateKeyChoiceCaches()
         }
-    }, [setValue, isEditing, onAutoSave, invalidateKeyChoiceCaches])
+    }, [setValue, isEditing, onAutoSave, invalidateKeyChoiceCaches, restoreNeededField])
 
     const handleVehicleTypeChange = useCallback(
         (val: number | null) => {
@@ -592,24 +642,36 @@ export function VehicleForm({
     const handleTextChange = useCallback((field: string, value: string) => {
         setValue(field as any, value as any)
         if (isEditing && onAutoSaveDebounced && !isInitializingRef.current) {
+            if (!value && isNeededInStage(field)) {
+                // put back on leaving the field; undefined cancels a half-typed value waiting to be saved
+                onAutoSaveDebounced({ [field]: undefined } as Partial<VehicleUpdateInput>)
+                return
+            }
             onAutoSaveDebounced({ [field]: value } as Partial<VehicleUpdateInput>)
         }
-    }, [setValue, isEditing, onAutoSaveDebounced])
+    }, [setValue, isEditing, onAutoSaveDebounced, isNeededInStage])
 
     const handleNumberChange = useCallback((field: string, value: string, parseFunc: (v: string) => number | undefined = (v) => v ? parseInt(v) : undefined) => {
         const numVal = parseFunc(value)
         setValue(field as any, numVal as any)
         if (isEditing && onAutoSaveDebounced && !isInitializingRef.current) {
-            onAutoSaveDebounced({ [field]: numVal } as Partial<VehicleUpdateInput>)
+            // Empty: an optional field is really emptied; a needed one is put back on leaving the field.
+            // Sending undefined cancels a half-typed value still waiting to be saved (e.g. "1" after backspacing)
+            if (numVal === undefined && isNeededInStage(field)) {
+                onAutoSaveDebounced({ [field]: undefined } as Partial<VehicleUpdateInput>)
+                return
+            }
+            onAutoSaveDebounced({ [field]: numVal ?? null } as Partial<VehicleUpdateInput>)
         }
-    }, [setValue, isEditing, onAutoSaveDebounced])
+    }, [setValue, isEditing, onAutoSaveDebounced, isNeededInStage])
 
     const handleDateChange = useCallback((field: string, value: string) => {
         setValue(field as any, value as any)
         if (isEditing && onAutoSave && !isInitializingRef.current) {
+            if (!value && isNeededInStage(field)) return  // put back on leaving the field
             onAutoSave({ [field]: value || null } as Partial<VehicleUpdateInput>)
         }
-    }, [setValue, isEditing, onAutoSave])
+    }, [setValue, isEditing, onAutoSave, isNeededInStage])
 
     // --- Entity Modal Callbacks ---
     const handleOpenEntityModal = useCallback((target: "seller_id" | "buyer_id") => {
@@ -782,7 +844,14 @@ export function VehicleForm({
     const buyTaxRate = choices?.tax_percentages?.find((tax) => tax.id === watchedBuyTaxId)?.percentage ?? 0
     const saleTaxRate = choices?.tax_percentages?.find((tax) => tax.id === watchedSaleTaxId)?.percentage ?? 0
     const buyBreakdown = calculateTaxBreakdown(watchedBuyPrice, buyTaxRate)
-    const saleBreakdown = calculateTaxBreakdown(watchedSalePrice, saleTaxRate)
+    const plainSaleBreakdown = calculateTaxBreakdown(watchedSalePrice, saleTaxRate)
+    // 26 Nov 2026: bought without VAT, sold with VAT -> VAT only on the margin (same rule as the summary and server)
+    const saleMarginTax = !Number(buyTaxRate) && watchedBuyPrice !== undefined && Number(saleTaxRate) > 0
+        ? calcSaleTaxOnMargin(watchedSalePrice, watchedBuyPrice, Number(saleTaxRate))
+        : null
+    const saleBreakdown: TaxCalculationBreakdown = plainSaleBreakdown.hasValue && plainSaleBreakdown.gross !== null && saleMarginTax !== null
+        ? { ...plainSaleBreakdown, taxAmount: saleMarginTax, net: roundMoney(plainSaleBreakdown.gross - saleMarginTax), onMargin: true }
+        : plainSaleBreakdown
     const keyNumberOptions = [
         ...toOptions(choices?.key_numbers),
         ...(nextKey && !choices?.key_numbers?.some((key) => key.id === nextKey.id)
@@ -797,9 +866,9 @@ export function VehicleForm({
             .filter((m) => m.applies_to_buy || m.id === currentBuyMethodId)
             .map((m) => ({
                 id: m.id,
-                name: m.name,
+                name: `${m.name}${inactiveSuffix(m.is_active)}`,
             }))
-    }, [choices?.payment_methods, currentBuyMethodId])
+    }, [choices?.payment_methods, currentBuyMethodId, inactiveSuffix])
 
     const currentSaleMethodId = watch("sale_payment_method_id")
     const salePaymentMethodOptions = useMemo(() => {
@@ -808,9 +877,9 @@ export function VehicleForm({
             .filter((m) => m.applies_to_sale || m.id === currentSaleMethodId)
             .map((m) => ({
                 id: m.id,
-                name: m.name,
+                name: `${m.name}${inactiveSuffix(m.is_active)}`,
             }))
-    }, [choices?.payment_methods, currentSaleMethodId])
+    }, [choices?.payment_methods, currentSaleMethodId, inactiveSuffix])
 
     const txnsForCalc = txData?.transactions?.items
         ?.filter((t) => t.status !== "inactive")
@@ -1040,18 +1109,18 @@ export function VehicleForm({
                                     <span className="hidden @[1200px]/header:inline 2xl:inline">{t("vehicles.daysOnStock", "on Stock")}</span>
                                 </span>
                             )}
-                            {watchedStatus === "sold" && vehicleFinancials.grossProfit !== null && (
+                            {watchedStatus === "sold" && vehicleFinancials.netProfit !== null && (
                                 <span
                                     className={cn(
                                         "hidden @[1300px]/header:inline-flex 2xl:inline-flex h-5 shrink-0 items-center gap-1 rounded border px-1.5 text-[10px] font-semibold",
-                                        vehicleFinancials.grossProfit >= 0
+                                        vehicleFinancials.netProfit >= 0
                                             ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800"
                                             : "border-rose-300 bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-800"
                                     )}
-                                    title={`${t("vehicles.metrics.grossProfit", "Gross Profit")}: ${vehicleFinancials.grossProfit >= 0 ? "+" : ""}{formatCurrency(vehicleFinancials.grossProfit)}`}
+                                    title={`${t("vehicles.metrics.netProfit", "Net Profit")}: ${vehicleFinancials.netProfit >= 0 ? "+" : ""}${formatCurrency(vehicleFinancials.netProfit)}`}
                                 >
                                     <span className="size-1 shrink-0 rounded-full bg-current" />
-                                    {vehicleFinancials.grossProfit >= 0 ? "+" : ""}{formatCurrency(vehicleFinancials.grossProfit)}
+                                    {vehicleFinancials.netProfit >= 0 ? "+" : ""}{formatCurrency(vehicleFinancials.netProfit)}
                                 </span>
                             )}
                         </div>
@@ -1237,8 +1306,6 @@ export function VehicleForm({
                     <div className="animate-in fade-in-0 duration-200">
                         <FinancialMetricsStrip
                             financials={vehicleFinancials}
-                            hideTransactions={!isEditing}
-                            annualTargetRate={businessSettings?.target_annual_return}
                         />
                     </div>
                 )}
@@ -1301,6 +1368,7 @@ export function VehicleForm({
                             error={errors.model_id?.message}
                             isTypeSelected={Boolean(watchedVehicleTypeId)}
                             activeVehicleClass={targetClass}
+                            vehicleId={vehicle?.id}
                         />
 
                         {/* Body Type (Filtered by Vehicle Class) */}
@@ -1380,7 +1448,8 @@ export function VehicleForm({
                             <Input
                                 value={watch("chassis_number") ?? ""}
                                 onChange={(e) => handleTextChange("chassis_number", e.target.value)}
-                                placeholder="e.g. WVWZZZ3CZWE123456"
+                                onBlur={() => handleBlurNeeded("chassis_number")}
+                                placeholder="WVWZZZ3CZWE123456"
                                 className="uppercase font-mono"
                                 maxLength={17}
                             />
@@ -1391,7 +1460,7 @@ export function VehicleForm({
                             <Input
                                 value={watch("official_license_plate") ?? ""}
                                 onChange={(e) => handleTextChange("official_license_plate", e.target.value)}
-                                placeholder="e.g. B-AB 1234"
+                                placeholder="B-AB 1234"
                             />
                         </FieldWrapper>
 
@@ -1400,7 +1469,7 @@ export function VehicleForm({
                             <Input
                                 value={watch("motor_vehicle_registration_number") ?? ""}
                                 onChange={(e) => handleTextChange("motor_vehicle_registration_number", e.target.value)}
-                                placeholder="Motor reg."
+                                placeholder="AB123456"
                             />
                         </FieldWrapper>
 
@@ -1424,6 +1493,7 @@ export function VehicleForm({
                                 type="number"
                                 value={watch("year_of_construction") ?? ""}
                                 onChange={(e) => handleNumberChange("year_of_construction", e.target.value)}
+                                onBlur={() => handleBlurNeeded("year_of_construction")}
                                 placeholder="2020"
                             />
                         </FieldWrapper>
@@ -1444,6 +1514,7 @@ export function VehicleForm({
                                 type="number"
                                 value={watch("kilometer") ?? ""}
                                 onChange={(e) => handleNumberChange("kilometer", e.target.value)}
+                                onBlur={() => handleBlurNeeded("kilometer")}
                                 placeholder="50000"
                             />
                         </FieldWrapper>
@@ -1454,6 +1525,7 @@ export function VehicleForm({
                                 type="number"
                                 value={watch("power_kw") ?? ""}
                                 onChange={(e) => handleNumberChange("power_kw", e.target.value)}
+                                onBlur={() => handleBlurNeeded("power_kw")}
                                 placeholder="150"
                             />
                         </FieldWrapper>
@@ -1576,6 +1648,7 @@ export function VehicleForm({
                                     step="0.01"
                                     value={watch("buy_price") ?? ""}
                                     onChange={(e) => handleNumberChange("buy_price", e.target.value, (v) => v ? parseFloat(v) : undefined)}
+                                    onBlur={() => handleBlurNeeded("buy_price")}
                                     placeholder="0.00"
                                     className="font-mono"
                                 />
@@ -1598,6 +1671,7 @@ export function VehicleForm({
                                     type="date"
                                     value={watch("buy_date") ?? ""}
                                     onChange={(e) => handleDateChange("buy_date", e.target.value)}
+                                    onBlur={() => handleBlurNeeded("buy_date")}
                                     onClick={(e) => { try { e.currentTarget.showPicker() } catch (err) { } }}
                                 />
                             </FieldWrapper>
@@ -1628,7 +1702,7 @@ export function VehicleForm({
                                     choiceType="legal_entity"
                                     options={choices?.legal_entities?.map((e) => ({ id: e.id, name: `#${e.internal_id} - ${e.name}` })) ?? []}
                                     value={watch("seller_id") ?? null}
-                                    onChange={(val) => handleDropdownChange("seller_id", val ?? 0)}
+                                    onChange={(val) => handleDropdownChange("seller_id", val ?? null)}
                                     placeholder={t("vehicleForm.selectSeller", "Select seller")}
                                     allowCreate={true}
                                     createLabel={t("vehicleForm.seller", "Seller / Entity")}
@@ -1643,6 +1717,16 @@ export function VehicleForm({
                         <section className="min-w-0">
                             <SectionTitle
                                 title={t("vehicleForm.saleDetails", "Sale Details")}
+                                badge={vehicle?.sale_invoice_number ? (
+                                    // 27 Nov 2026: the invoice number is set by the app and cannot be changed, so it is
+                                    // shown as text here instead of an input (typing in the old input did nothing)
+                                    <span
+                                        className="truncate rounded border border-gray-200 dark:border-border bg-gray-50 dark:bg-muted/30 px-1.5 py-0.5 text-[11px] font-mono text-gray-700 dark:text-gray-300"
+                                        title={t("vehicleForm.invoiceNumber", "Invoice Number")}
+                                    >
+                                        {t("vehicleForm.invoiceNumber", "Invoice Number")}: {vehicle.sale_invoice_number}
+                                    </span>
+                                ) : undefined}
                                 action={
                                     saleBreakdown.hasValue ? (
                                         <button
@@ -1653,11 +1737,11 @@ export function VehicleForm({
                                                 value: formatMoneyOrDash(saleBreakdown.net),
                                                 tone: "success",
                                                 formula: saleBreakdown.taxRate > 0
-                                                    ? `${t("vehicleForm.net", "Net")} = ${t("vehicles.salePriceGross", "Gross")} − ${t("vehicleForm.tax", "Tax")} (${saleBreakdown.taxRate.toFixed(1)}%)`
+                                                    ? `${t("vehicleForm.net", "Net")} = ${t("vehicles.salePriceGross", "Gross")} − ${saleBreakdown.onMargin ? t("vehicleForm.taxOnMargin", "Tax on margin") : t("vehicleForm.tax", "Tax")} (${saleBreakdown.taxRate.toFixed(1)}%)`
                                                     : `${t("vehicleForm.net", "Net")} = ${t("vehicles.salePriceGross", "Gross")}`,
                                                 steps: saleBreakdown.taxRate > 0 ? [
                                                     { label: t("vehicles.salePriceGross", "Gross"), value: formatMoneyOrDash(saleBreakdown.gross) },
-                                                    { label: `− ${t("vehicleForm.tax", "Tax")} (${saleBreakdown.taxRate.toFixed(1)}%)`, value: formatMoneyOrDash(saleBreakdown.taxAmount) },
+                                                    { label: `− ${saleBreakdown.onMargin ? t("vehicleForm.taxOnMargin", "Tax on margin") : t("vehicleForm.tax", "Tax")} (${saleBreakdown.taxRate.toFixed(1)}%)`, value: formatMoneyOrDash(saleBreakdown.taxAmount) },
                                                     { label: `= ${t("vehicleForm.net", "Net")}`, value: formatMoneyOrDash(saleBreakdown.net) },
                                                 ] : [
                                                     { label: t("vehicles.salePriceGross", "Gross"), value: formatMoneyOrDash(saleBreakdown.gross) },
@@ -1706,6 +1790,7 @@ export function VehicleForm({
                                         step="0.01"
                                         value={watch("sale_price") ?? ""}
                                         onChange={(e) => handleNumberChange("sale_price", e.target.value, (v) => v ? parseFloat(v) : undefined)}
+                                    onBlur={() => handleBlurNeeded("sale_price")}
                                         placeholder="0.00"
                                         className="font-mono"
                                     />
@@ -1723,20 +1808,12 @@ export function VehicleForm({
                                     />
                                 </FieldWrapper>
 
-                                <FieldWrapper label={t("vehicleForm.invoiceNumber", "Invoice Number")}>
-                                    <Input
-                                        value={watch("sale_invoice_number") ?? ""}
-                                        onChange={(e) => handleTextChange("sale_invoice_number", e.target.value)}
-                                        placeholder="RE-2026-00184"
-                                        className="font-mono"
-                                    />
-                                </FieldWrapper>
-
                                 <FieldWrapper label={t("vehicleForm.saleDate", "Sale Date")} required>
                                     <Input
                                         type="date"
                                         value={watch("sale_date") ?? ""}
                                         onChange={(e) => handleDateChange("sale_date", e.target.value)}
+                                    onBlur={() => handleBlurNeeded("sale_date")}
                                         onClick={(e) => { try { e.currentTarget.showPicker() } catch (err) { } }}
                                     />
                                 </FieldWrapper>

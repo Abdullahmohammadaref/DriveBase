@@ -94,6 +94,39 @@ class VehicleComputedPropertyTests(BaseTestCase):
         expected_net = (Decimal("30000.00") / Decimal("1.19")).quantize(Decimal("0.01"))
         self.assertEqual(self.vehicle_a.sale_price_net, expected_net)
 
+    def test_sale_price_net_bought_without_vat_only_owes_vat_on_the_margin(self):
+        """26 Nov 2026: buy 3.000 without VAT, sell 4.000 at 19 % -> VAT 159,66 on the margin, profit 840,34."""
+        self.vehicle_a.buy_price = Decimal("3000.00")
+        self.vehicle_a.buy_tax = None
+        self.vehicle_a.sale_price = Decimal("4000.00")
+        self.vehicle_a.sale_tax = self.tax_19_a
+        self.vehicle_a.save()
+        self.vehicle_a.refresh_from_db()
+        self.assertEqual(self.vehicle_a.sale_price_taxes, Decimal("159.66"))
+        self.assertEqual(self.vehicle_a.sale_price_net, Decimal("3840.34"))
+        self.assertEqual(self.vehicle_a.sale_price_net - self.vehicle_a.buy_price_net, Decimal("840.34"))
+
+    def test_sale_price_net_bought_without_vat_and_sold_at_a_loss_owes_no_vat(self):
+        self.vehicle_a.buy_price = Decimal("5000.00")
+        self.vehicle_a.buy_tax = None
+        self.vehicle_a.sale_price = Decimal("4000.00")
+        self.vehicle_a.sale_tax = self.tax_19_a
+        self.vehicle_a.save()
+        self.vehicle_a.refresh_from_db()
+        self.assertEqual(self.vehicle_a.sale_price_taxes, Decimal("0"))
+        self.assertEqual(self.vehicle_a.sale_price_net, Decimal("4000.00"))
+
+    def test_sale_price_net_bought_with_vat_keeps_the_full_split(self):
+        """Bought with 19 % VAT: VAT comes off the whole sale price (the buy VAT comes back), profit is the same 840."""
+        self.vehicle_a.buy_price = Decimal("3000.00")
+        self.vehicle_a.buy_tax = self.tax_19_a
+        self.vehicle_a.sale_price = Decimal("4000.00")
+        self.vehicle_a.sale_tax = self.tax_19_a
+        self.vehicle_a.save()
+        self.vehicle_a.refresh_from_db()
+        self.assertEqual(self.vehicle_a.sale_price_net, Decimal("3361.34"))
+        self.assertEqual(self.vehicle_a.sale_price_net - self.vehicle_a.buy_price_net, Decimal("840.33"))
+
     def test_sale_price_net_returns_none_when_no_sale_price(self):
         """sale_price_net should be None when sale_price is not set."""
         self.assertIsNone(self.vehicle_a.sale_price_net)
@@ -118,7 +151,9 @@ class VehicleComputedPropertyTests(BaseTestCase):
 
     def test_buy_price_after_tax(self):
         """buy_price_after_tax should include tax."""
-        expected = Decimal("25000.00") * (1 + Decimal("19.00") / 100)
+        # 26 Nov 2026: the typed buy price already includes VAT, so it is returned as is (this test used to
+        # expect 19 % added on top)
+        expected = Decimal("25000.00")
         self.assertEqual(self.vehicle_a.buy_price_after_tax, expected)
 
     def test_buy_price_after_tax_returns_buy_price_when_no_tax(self):
@@ -290,5 +325,6 @@ class PdfHelperTests(BaseTestCase):
 
     def test_patch_vehicle_computes_buy_price_taxes(self):
         v = patch_vehicle_for_pdf(self.vehicle_a)
-        expected_tax = float(Decimal("25000.00")) * float(Decimal("19.00")) / 100
-        self.assertAlmostEqual(v.buy_price_taxes, expected_tax, places=2)
+        # 26 Nov 2026: the VAT inside the gross 25.000 (25.000 - 21.008,40), not 19 % on top
+        expected_tax = Decimal("3991.60")
+        self.assertEqual(v.buy_price_taxes, expected_tax)

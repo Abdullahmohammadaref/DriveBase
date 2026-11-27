@@ -228,6 +228,8 @@ export interface Choice {
     mobile_de_mapping?: string | null
     is_protected?: boolean
     vehicle_classes?: string[]
+    /** false only for a deactivated choice that the edited vehicle still uses */
+    is_active?: boolean
 }
 
 export interface KeyNumber extends Choice {}
@@ -326,6 +328,8 @@ export interface MobileDeListingDetail {
     power_kw: number | null
     sale_price: number | null
     sale_tax_percentage: number | null
+    /** True while mobile.de is simulated: nothing is sent to mobile.de */
+    is_test_mode?: boolean
 
     transmission: string | null
     condition: string | null

@@ -57,8 +57,11 @@ def check_entity_dependencies(business, entity_type: str, entity_id: int, choice
         
         ees = vehicle.expenses_earnings.filter(is_active=True)
         ee_count = ees.count()
+
+        # A sold car is history too (a sale and its documents exist), even without linked rows
+        sold_count = 1 if vehicle.status == 'sold' else 0
         
-        total_deps = tx_count + ee_count
+        total_deps = tx_count + ee_count + sold_count
         if total_deps == 0:
             can_hard_delete = True
             action = "delete"
@@ -71,6 +74,8 @@ def check_entity_dependencies(business, entity_type: str, entity_id: int, choice
                 dependency_details.append(f"{tx_count} Transaction{'s' if tx_count != 1 else ''}")
             if ee_count > 0:
                 dependency_details.append(f"{ee_count} Expense/Earning{'s' if ee_count != 1 else ''}")
+            if sold_count:
+                dependency_details.append("Sold")
             
             for tx in txs[:100]:
                 recent_items.append(f"TX #{tx.internal_id}: €{tx.amount}")
@@ -232,7 +237,10 @@ def check_entity_dependencies(business, entity_type: str, entity_id: int, choice
                 Q(buy_payment_method_id=entity_id) | Q(sale_payment_method_id=entity_id)
             )
             v_count = v_qs.count()
-            tx_qs = Transaction.objects.filter(business=business, payment_method_id=entity_id)
+            # Imported bank rows store the bank only as text in "method", so count those too
+            tx_qs = Transaction.objects.filter(business=business).filter(
+                Q(payment_method_id=entity_id) | Q(method=choice.name)
+            )
             tx_count = tx_qs.count()
             total_deps = v_count + tx_count
             if v_count > 0:
@@ -272,8 +280,26 @@ def check_entity_dependencies(business, entity_type: str, entity_id: int, choice
                         "subtitle": "Tax Percentage",
                         "url_path": f"vehicles/{v.internal_id}/edit",
                     })
+        elif choice_type == 'currency':
+            # Transactions store the currency as text ("Name (CODE)") or through the newer FK
+            tx_qs = Transaction.objects.filter(business=business).filter(
+                Q(currency_fk_id=entity_id) | Q(currency=f"{choice.name} ({choice.code})")
+            )
+            total_deps = tx_qs.count()
+            if total_deps > 0:
+                dependency_details.append(f"{total_deps} Transaction{'s' if total_deps != 1 else ''}")
+                for tx in tx_qs[:100]:
+                    linked_items.append({
+                        "type": "transaction",
+                        "id": tx.internal_id,
+                        "title": f"Transaction #{tx.internal_id}",
+                        "subtitle": f"Currency: {choice.name} ({choice.code})",
+                        "url_path": f"transactions/{tx.internal_id}/edit",
+                    })
         elif choice_type == 'category':
-            tx_qs = Transaction.objects.filter(business=business, category=choice.name)
+            tx_qs = Transaction.objects.filter(business=business).filter(
+                Q(category_fk_id=entity_id) | Q(category=choice.name)
+            )
             tx_count = tx_qs.count()
             ee_count = VehicleExpenseEarning.objects.filter(business=business, category_id=entity_id).count()
             sub_count = Subcategory.objects.filter(business=business, category_id=entity_id).count()
@@ -291,7 +317,9 @@ def check_entity_dependencies(business, entity_type: str, entity_id: int, choice
             if sub_count > 0:
                 dependency_details.append(f"{sub_count} Subcategory(ies)")
         elif choice_type == 'subcategory':
-            tx_qs = Transaction.objects.filter(business=business, subcategory=choice.name)
+            tx_qs = Transaction.objects.filter(business=business).filter(
+                Q(subcategory_fk_id=entity_id) | Q(subcategory=choice.name)
+            )
             tx_count = tx_qs.count()
             ee_count = VehicleExpenseEarning.objects.filter(business=business, subcategory_id=entity_id).count()
             total_deps = tx_count + ee_count

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
+import { useTranslation } from "react-i18next"
 import { Image as ImageIcon, Loader2, UploadCloud, X } from "lucide-react"
 import { cn, withMediaCacheKey } from "@/lib/utils"
 
@@ -53,8 +54,10 @@ export function VehicleImageUpload({
     errorMessage,
     disabled = false,
     className,
-    label = "Vehicle Photo",
+    label,
 }: VehicleImageUploadProps) {
+    const { t } = useTranslation()
+    const displayLabel = label ?? t("vehicleForm.vehiclePhoto", "Vehicle photo")
     const inputRef = useRef<HTMLInputElement | null>(null)
     const [isDragActive, setIsDragActive] = useState(false)
     const [localError, setLocalError] = useState<string | null>(null)
@@ -100,7 +103,7 @@ export function VehicleImageUpload({
         <div className={cn("min-w-0 flex flex-col", className)}>
             <div className="mb-0.5 flex items-center justify-between">
                 <span className="text-[11px] font-medium leading-[14px] text-muted-foreground truncate">
-                    {label}
+                    {displayLabel}
                 </span>
                 {selectedFile && (
                     <button
@@ -158,7 +161,7 @@ export function VehicleImageUpload({
                     {currentPreviewUrl ? (
                         <img
                             src={currentPreviewUrl}
-                            alt={`${label} preview`}
+                            alt={displayLabel}
                             className="h-full w-full object-contain p-0.5"
                         />
                     ) : (
@@ -180,7 +183,7 @@ export function VehicleImageUpload({
                         ) : (
                             <UploadCloud className="size-2.5 text-muted-foreground" />
                         )}
-                        <span>{isUploading ? "Uploading..." : "Click or drag"}</span>
+                        <span>{isUploading ? t("common.uploading", "Uploading...") : t("vehicleForm.clickOrDrag", "Click or drag")}</span>
                     </button>
                     <p className="mt-0.5 text-[9px] leading-[11px] text-muted-foreground line-clamp-1">
                         JPG, PNG, WebP, GIF, AVIF (Max 10MB)

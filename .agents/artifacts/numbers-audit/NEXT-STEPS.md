@@ -1,0 +1,186 @@
+# What happens next
+
+Updated 26 November 2026. **Done on this PC, not committed or live yet:** the whole fix-now list, items 1–25, and the agreed decisions in section 2 (built 26 Nov). The documents and the export PDF go live through your private repo (copy `vehicle_pdfs.py` and `transaction_pdfs.py` from `backend/manager/pdf_generators/` there); the screen fixes go live when you commit and push this repo. Everything else is not changed yet.
+
+Three lists:
+1. **Fix now**: you just say "go".
+2. **Decisions**: most are agreed; five need one word from you.
+3. **Dealer questions**: answered by you; what follows from each.
+
+You can do all three at the same time.
+
+---
+
+## 1. Fix now
+
+### Documents: done on this PC (25 Nov), not live yet
+This code is in the private `pdf_generators` folder, so you deploy it from your private repo. The old file is saved in `.agents/scratch/pdf_backup_2026-11-25/`.
+
+Also fixed: "beiliegegen" became "beiliegenden" on the binding order (an Access typo the app had copied).
+
+Item 5 was **put back on 26 Nov**: all 3 documents (Verbindliche Bestellung, Kaufvertrag, Rechnung) again print the old sentence "Motorschaden/Unfallschaden/ Leistungsdatum ist Rechnungsdatum" under "Ausstattung/Sonstiges:", in the old place. **Waiting for your yes** before it changes again; you are looking into it.
+
+Still open on the documents (waiting for the dealer's answers): the two swapped outside-EU invoices, the tax sentences and the date rule.
+
+| # | Wrong today | Should be |
+|---|---|---|
+| 1 | Agreement and invoice print the amount of a **bank payment** linked to the car, not the sale price. Example: sold for 20.000 €, documents say 12.000 € | The car's sale price and payment method |
+| 2 | Binding order always writes "siebentausendfünfhundert" (7.500) in words, whatever the price | Words made from the real price |
+| 3 | The tool that writes prices in words misspells some numbers: 101.500 € becomes "einhundert**eins**tausend…" (same for 201.000–201.999 and so on) | "einhundert**ein**tausend…" |
+| 4 | "Â§ 25a" | "§ 25a" |
+| 5 | Every document says "Motorschaden/Unfallschaden" (engine damage / accident damage) for **every** car, even a car with no damage, because the sentence is typed into the code | **Waiting for your yes** (undone 26 Nov, old sentence is back). Idea: print that car's own information, like Access does, but keep "Leistungsdatum ist Rechnungsdatum" |
+| 6 | Only 1 of the 4 invoice versions shows the delivery date | All 4 show it |
+| 7 | Spelling: "nich" (should be "nicht"), "wollständigen" ("vollständigen"), "eines gebrauchtes" ("eines gebrauchten"; Access has this one wrong too) | Correct spelling |
+| 8 | Agreement and invoice say "Volkswagen Golf". Access and the app's own order say "Volkswagen Golf Limousine" | Add the body type (Limousine, Kombi …) |
+
+### Money on the screens: done on this PC (25 Nov), not committed yet
+
+Changes you will notice:
+- The vehicles list cards now count **sold cars only**, cost included, so revenue − cost = profit. The cost of unsold cars is no longer in any card; decision 5 below adds it back as "stock at cost".
+- The dashboard lost its ROI card, and the margin that was shown under it.
+- The server still calculates the removed numbers, but no screen shows them.
+
+Still open (decision 5): margin divides gross profit by net sales, and dashboard profit ignores repair costs. **Answered 26 Nov: repairs in** (you: "if he buys a car for 3000 and fixes it for 500 and sells it for 4000 then he actually bought the car for 3500"), counted without VAT. Not built yet; see `.agents/artifacts/vehicle-expenses-earnings-proposal/proposal.md`.
+
+| # | Wrong before | Now |
+|---|---|---|
+| 9 | Repair costs make a car's cost go **down**. Bought for 10.000, repair 500: app says cost 9.500 | 10.500 |
+| 10 | Cars not sold yet count as sales, with their asking price | Only sold cars count |
+| 11 | Deleted expenses still count | Deleted means not counted |
+| 12 | Transaction page: a 1.000 € payment at 19 % shows "gross 1.190, tax −190" | 1.000 is what the bank moved: net 840,34 + VAT 159,66 |
+| 13 | Transactions totals: the "USt.-Zahllast" box adds VAT received and VAT paid together | VAT received minus VAT paid, so net + VAT = total |
+| 14 | The numbers we agreed to remove are still on screen | Remove them (their code is saved in retired-metrics.md) |
+| 15 | Car cards show "€19990.00", the transaction form "€ 14,692.56" (English style) | German style: "19.990,00 €" |
+| 16 | The margin box shows "NaN%" ("not a number") when no car in the list has a sale price | Show "—" |
+| 17 | "Days in stock" counts one day too many in the afternoon | Correct count |
+| 18 | The 12-month chart sometimes leaves out a month (on about 1 in 6 days we tested) | Always 12 months |
+
+### Choices and bank imports: done on this PC (25 Nov), not committed yet
+
+Changes you will notice:
+- A turned-off choice still shows on the cars that use it, as "Grau Metallic (Inaktiv)". New cars can't pick it.
+- The delete dialog for choices no longer offers "Cascade Purge All", and the server refuses it.
+- Transaction totals count euro rows only. Filtering to dollars shows 0 €.
+- One existing test was changed: it expected cascade purge to delete a country with its cities.
+
+Not done / noticed:
+- The transaction edit page still shows an empty box for a turned-off category, bank or currency. The saved value is not lost.
+- Old rows that were imported with a wrong amount keep it. Re-importing the file does not add them again.
+- The choices page does not list a dealer's own colour that is in use ("Grau Metallic" on the live copy). This is an older display problem, not fixed.
+
+| # | Wrong before | Now |
+|---|---|---|
+| 19 | Turning off a choice (colour, tax rate, bank …) makes it disappear from cars that use it. A turned-off tax rate then counts as 0 % | Old cars keep it, marked "inactive" |
+| 20 | A bank or currency used only by imported rows can be deleted for good. "Cascade purge" changes sold cars or crashes | A choice in use can only be turned off. No cascade purge |
+| 21 | The server lets anyone edit the protected 0 % rate and accepts a 190 % rate | Refuse both |
+| 22 | CSV import: "1.234" becomes 1,23 €. The same payment written "50,5" in one file and "50,50" in another is imported twice. Dollar amounts get added into euro totals | 1.234,00 €. Imported once. Euro totals hold euros only |
+
+### Screens: done on this PC (25 Nov), not committed yet
+
+Notes:
+- Reloading or opening a page address now stays on that page (checked on the copy in the browser; not checked in the desktop app).
+- Every text key the screens use now has a German text (47 were missing). English typed straight into the car page, header and filters was replaced. Other pages were not searched word by word.
+- The export PDF fix is in the private folder too: copy `backend/manager/pdf_generators/transaction_pdfs.py` to your private repo. This repo also works with the old private file; the filters are then just not printed.
+- Not done: the export's column heading "Unterkategorie" still breaks onto two lines (older). Turkish and Arabic still show English for most texts, as before.
+
+| # | Wrong before | Now |
+|---|---|---|
+| 23 | Reloading a page (F5) or opening a link jumps to the dashboard | Stay on that page |
+| 24 | German screens show English words ("Previous Fahrzeug", "Vehicle Photo") and programmer formulas ("Σ (saleNet − buyNet)") | All German, no formulas |
+| 25 | Transaction PDF export: the year breaks onto a second line, and the filters you picked are not printed | Dates on one line, filters printed at the top |
+
+### You do this on the live app (no code)
+- Business settings: the e-mail is missing its last "e". It prints on every document.
+- Before the dealer starts: delete your test car, test bank rows and the test tax rates "Einkommensteuer 10 %" and "Umsatzsteuer 16 %".
+- Open a document preview in Chrome. It was black in my browser, so it may not be a real bug.
+
+---
+
+## 2. Decisions (updated 26 Nov with your answers)
+
+**Built** = agreed and done on this PC (26 Nov), not committed yet. **Your yes needed** = my suggestion, waiting for one word from you.
+
+### What you will notice after the 26 Nov build
+- Empty a field the car's stage needs (e.g. the sale price of a sold car): the old value comes back and a red message says "Dieses Feld wird in dieser Phase benötigt. Der alte Wert wurde wiederhergestellt." Empty an optional field (e.g. delivery date): it really is emptied. Old cars that already have gaps can still be saved.
+- Invoice numbers come from a small new counter table (migration 0082, runs by itself on deploy). The next number is the highest ever given out + 1.
+- A **sold** car counts as history, like one with bank rows or expenses: it can only be turned off, never deleted, even with no bank rows (you agreed, 26 Nov).
+- The delete window offers "Unlink and delete" and "Cascade purge" only for transactions now. Cars, people and companies with history can only be turned off; the server refuses the rest.
+- The vehicles list shows "Netto-Gewinn" instead of "Gross Profit"; the vehicle page lost its gross-profit box; margin = net profit ÷ net sales everywhere; the dashboard lost "Top-Fahrzeuge".
+- mobile.de window shows a yellow "Testmodus" badge while simulated. A car with no tax rate chosen is sent as 0 % (the form's default is the no-tax rate).
+- Three project tests were changed because they expected the old delete behaviour (cascade purge of a car or a company with history). They now check that it is refused.
+
+### Not done in this build
+- Files **without** the bank ID column: two identical rows on one day still become one row (as before). StarMoney files always have the ID, so this only matters for other exports.
+- Merging old spellings in the database (e.g. "Euro (€)" into "Euro (EUR)"): needs a backup and your OK at that moment. The filters already find rows linked to the choice whatever their text.
+- Repairs in profit (decision 5): **Answered 26 Nov: repairs in** (you: "if he buys a car for 3000 and fixes it for 500 and sells it for 4000 then he actually bought the car for 3500"), counted without VAT. Not built yet; see `.agents/artifacts/vehicle-expenses-earnings-proposal/proposal.md`. Until it is built the dashboard leaves repairs out and the vehicles page counts them, so the two can differ for cars with repairs.
+
+| # | Topic | What we build | Status |
+|---|---|---|---|
+| 1 | Bank rows imported twice | Key = the bank's own row ID `camtTxId`. This **is** the unique date-time you mean (e.g. `2025-09-09-04.31.22.123456`, date and time to the microsecond), not the booking date. Plus the amount as a safety check. Keep today's behaviour: re-uploading leaves old rows alone and only switches the bank name (Sparkasse ↔ Volksbank) if it was wrong. Rows already in the database are still recognised. Same for manual upload and StarMoney auto-sync | **Built** (26 Nov) |
+| 2 | Emptying a field | Optional field: emptying it really empties it. A field the car's current stage needs (e.g. buy price once "Verkaufsbereit"): refuse, show "needed in this stage", and put the old value back on screen | **Built** (26 Nov) |
+| 3 | Invoice numbers | **Agreed:** numbers are unique no matter what: next = highest so far + 1, never reused, even after a car is deleted (today "count + 1" can repeat a number). **Open, your choice:** when a car gets its number. Today: on any save, also cars that are never sold, so numbers get used up on cars that never get an invoice and the list has gaps. Option: give it at the first invoice, so numbers follow the order invoices were issued and every number belongs to a real invoice. Benefit is small; gaps are allowed but a tax inspector may ask about them | Uniqueness **built** (26 Nov); timing open |
+| 4 | mobile.de VAT | 0 % stays 0 % and the ad says "VAT not shown" (normal for margin-tax cars). The price sent is the gross price the buyer pays. Screen says "test mode" while simulated | **Built** (26 Nov) |
+| 5 | One profit rule everywhere | Sold cars only: sale price − buy price (both without VAT). Repair costs: **Answered 26 Nov: repairs in** (you: "if he buys a car for 3000 and fixes it for 500 and sells it for 4000 then he actually bought the car for 3500"), counted without VAT. Not built yet; see `.agents/artifacts/vehicle-expenses-earnings-proposal/proposal.md`. **Added 26 Nov (you said "do the fix"):** a car bought without VAT and sold with VAT only owes VAT on the margin. Buy 3.000, sell 4.000 at 19 %: VAT 159,66, profit 840,34 (before: VAT 638,66, profit 361,34). Car page, vehicles list and dashboard; documents unchanged | **Built** (26 Nov); repairs answered (in), not built |
+| 6 | Remove "gross profit" and "top performers" | Remove; code saved in retired-metrics.md | **Built** (26 Nov) |
+| 7 | Tax rates and renames | A rate's **percentage** is locked once a car uses it (make a new rate instead). Renaming any choice is allowed; it only changes the label. For banks, categories and currencies the old transactions also get the new name, so filters keep finding them | **Built** (26 Nov) |
+| 8 | Deleting people, companies, cars | Only when they have no history; no cascade purge for people and companies | **Built** (26 Nov) |
+| 9 | Date on documents | Today: the binding order carries the sale date, the agreement and invoice carry the print day, every invoice shows the delivery date on its own line. Access printed the delivery date as the document date. You will look at it yourself | Your yes needed (you are deciding) |
+| 10 | Filters that miss old rows | Example: the live copy has two euro spellings, "Euro (€)" (2 rows) and "Euro (EUR)" (59 rows); filtering by one hides the other. Make the filters match by the choice itself, then merge old spellings in the database once, after a backup | Filters **built** (26 Nov); merge waits for your OK |
+
+## Your yes needed (still not done, 26 Nov)
+Everything below waits for one word from you. Nothing here is built yet.
+
+| # | What | Choice | Check that fails until then |
+|---|---|---|---|
+| 1 | Damage sentence on the 3 documents | Old sentence is back. Say yes to print the car's own damage info instead (keeping "Leistungsdatum ist Rechnungsdatum"), or keep it as is | – |
+| 2 | Repairs in profit | **Answered 26 Nov: repairs in** (you: "if he buys a car for 3000 and fixes it for 500 and sells it for 4000 then he actually bought the car for 3500"), counted without VAT. Not built yet; see `.agents/artifacts/vehicle-expenses-earnings-proposal/proposal.md`. **Still needs your yes to build:** one profit formula for car page, vehicles list and dashboard, and where repair costs come from (my suggestion: give each expense entry a tax rate so it counts without VAT) | G2 |
+| 3 | When a car gets its invoice number | When it is saved (today, also unsold cars) or at the first invoice | H1 |
+| 4 | Date on documents (decision 9) | You are deciding | – |
+| 5 | Bank files without the bank ID column | Two identical payments on one day: keep both, or keep one (today). StarMoney files always have the ID | D4, D5 |
+| 6 | Swap the two outside-EU invoice texts | Your Miro notes show them the other way round to the app. Say yes and I swap them | – |
+| 7 | Transaction PDFs (private file) | No choice needed: add net and VAT lines, number rows by the business's own number. Say "fix" | E4, E5 |
+| 8 | Merge old spellings in the database (e.g. "Euro (€)" into "Euro (EUR)") | Needs a backup first and your OK at that moment | – |
+
+Not your yes, ask the manager: which invoice versions show the delivery date (see "To ask the manager" below).
+
+## 3. Dealer questions: your answers and what follows
+
+| # | Your answer | What follows |
+|---|---|---|
+| 3.1 | He types **gross** prices. Repair costs never affected his business numbers in Access | **EU invoice: fixed 26 Nov (you said "fix it")**, in the private PDF file, so deploy it from your private repo. Only the EU invoice with a taxed car changed, only its numbers, not its lines or layout. Before: Preis 19.990 + MwSt 1.999 = Gesamtpreis 21.989. Now: Preis 16.798,32 + zzgl. 19 % MwSt 3.191,68 = Gesamtpreis 19.990, same as the agreement. Margin-tax and tax-free invoices are unchanged. **Buy contract: fixed 26 Nov** (private PDF file too): the total is now the typed buy price (20.000), the first line its net part (16.806,72); before it showed 23.800. **Also fixed 26 Nov:** the old sale-contract PDF (private file; total = typed sale price, check A15) and the "price after tax" and "tax amount" numbers the server sends (in this repo, `models.py`; check B4; 2 project tests changed to match). Repairs never appear on any document. **Profit on screen:** **Answered 26 Nov: repairs in** (you: "if he buys a car for 3000 and fixes it for 500 and sells it for 4000 then he actually bought the car for 3500"), counted without VAT. Not built yet; see `.agents/artifacts/vehicle-expenses-earnings-proposal/proposal.md` |
+| 3.2 | You asked whether all samples show §25a | No. The printed samples are one case (German business buyer, §25a). Your Miro notes show three more: German sale with VAT added, EU sale without tax, outside-EU sale without tax. The app already picks the wording from the car's tax rate and the EU / outside-EU button, so we follow your Miro notes |
+| 3.3 / 3.4 | Why care about Access? | Not about how Access is built: only to copy what his printed invoices say. Your notes show the two outside-EU variants the other way round to the app, so we swap them to match your notes. Original files for the other cases would only help to compare fine print; not needed now |
+| 3.5 | Month-end / year-end: decide for him | Suggestion: (a) monthly transactions export with net, VAT, gross columns and totals per tax rate, for the VAT return; (b) sales list with invoice numbers per month; (c) stock list on 31 December with buy prices. PDF to read plus Excel/CSV for the tax adviser. Adjust after his feedback |
+| 3.6 | Yes, some payments are cash | Later: a cash book view (cash in and out per day with a running balance). German rules expect daily cash records when cash is taken |
+| 3.7 | Decide useful numbers for him | Dashboard suggestion: money tied up in stock (at buy price), cars older than the target days, sold cars and profit this month vs last month, average days to sell, 12-month trend |
+| 3.8 | Follow the samples | Keep the identity check as in Access. Things you may want to tell him yourself: the "not a politically exposed person" box is pre-ticked (the customer should tick it), page 2 mentions a transport certificate that a German sale does not have, his Access e-mail address is cut off, and several typos. The app already fixes the typos |
+
+### To ask the manager (added 26 Nov)
+- **Selling on finance (from the expenses & earnings review, 26 Nov).** When a car is sold on finance, does the bank pay you the full price at once? Do you ever buy cars on installments? If both answers are "full price at once" and "no", the app does not need to track open installments.
+- **VAT on repairs.** Who files your VAT return, and do they get the parts invoices from you or from the bank statements?
+- **Delivery date ("Lieferung/Abholung") on the invoice.** Before 25 Nov only the outside-EU invoice with tax showed it. Since 25 Nov all 4 invoice versions show it, because my 25 Nov comparison read your Miro notes as "on all four". You now say the Miro notes do **not** show it. Ask him which invoice versions should show it, then we match exactly. Until then it stays on all 4.
+
+## 4. Later
+
+- Exports (3.5) and cash book (3.6).
+- ~~Keeping invoices (save each generated PDF on the car).~~ **Dropped 27 Nov (your call):** the manager keeps the signed paper invoices unchanged, which satisfies §14b; the app's PDF is a template he can print as often as he likes, and the app never asks him to confirm or lock anything. The invoice number itself is set by the app and cannot be changed (shown as text in "Sale Details" since 27 Nov; the old input box did nothing).
+- E-invoices for business customers (agreed). Needed from 2027 if he sold more than 800.000 € in 2026, from 2028 for everyone.
+
+## 5. Before giving it to the dealer
+
+1. All my test checks pass. After the 26 Nov build, the VAT fixes and the margin-VAT rule, 6 of 69 backend checks still fail and all 18 screen checks pass. The 6 wait for something: files without bank IDs (2), the transaction PDFs (private file), repairs in dashboard profit (5) and invoice-number timing (3).
+2. He or his tax adviser approves one printed set of each document.
+3. He uses Access and DriveBase side by side for 2–4 weeks with the same bank file. Monthly totals must match to the cent.
+4. Delete the live data copy and `.claude/launch.json` when you stop testing on it.
+
+---
+
+## Other files (details and proof)
+
+- [decisions.md](decisions.md): why we decided each thing.
+- [REPORT.md](../../scratch/numbers_audit/REPORT.md): every problem with its place in the code, and how to rerun the checks.
+- [access-comparison.md](../../scratch/numbers_audit/access-comparison.md): Access documents compared with the app's.
+- [tax-wording-analysis.md](../../scratch/numbers_audit/tax-wording-analysis.md): the tax sentences (parked).
+- [retired-metrics.md](retired-metrics.md): code of the removed numbers.
+
+The files under `.agents/scratch/` are ignored by git because they hold real figures or details of the private documents.

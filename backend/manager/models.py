@@ -54,6 +54,28 @@ class Business(models.Model):
     def __str__(self):
         return f"{self.name}"
 
+class SaleInvoiceCounter(models.Model):
+    """Highest sale invoice number ever given out per business (the NNNN in "Rng-NNNN").
+
+    Kept in its own table so a number is never given out twice, even after the car that had it
+    is deleted (decision 3, 26 Nov 2026).
+    """
+    business = models.OneToOneField(
+        Business,
+        on_delete=models.CASCADE,
+        related_name='sale_invoice_counter',
+        verbose_name=_('business'),
+    )
+    last_number = models.PositiveIntegerField(_('last invoice number'), default=0)
+
+    class Meta:
+        verbose_name = _('sale invoice counter')
+        verbose_name_plural = _('sale invoice counters')
+
+    def __str__(self):
+        return f"{self.business} Rng-{self.last_number:04d}"
+
+
 class MobileDeSettings(models.Model):
     business = models.OneToOneField(
         Business,
@@ -638,16 +660,24 @@ class Vehicle(models.Model):
     @property
     def sale_price_after_tax(self):
         """Calculate days since vehicle was bought (stops counting when sold)"""
-        if self.sale_price and self.sale_tax and self.sale_tax.percentage:
-            return self.sale_price * (1 + self.sale_tax.percentage / 100)
+        # 26 Nov 2026 (user agreed): prices are typed WITH VAT, so the price after tax is the typed price.
+        # Before, VAT was added on top (14.280 became 16.993,20).
         return self.sale_price if self.sale_price else None
 
     @property
     def buy_price_after_tax(self):
         """Calculate buy price including tax from the buy_tax FK"""
-        if self.buy_price and self.buy_tax and self.buy_tax.percentage:
-            return self.buy_price * (1 + self.buy_tax.percentage / 100)
+        # 26 Nov 2026: the typed buy price already includes VAT (see sale_price_after_tax)
         return self.buy_price if self.buy_price else None
+
+    @staticmethod
+    def _vat_inside_gross(gross, tax):
+        """VAT contained in a gross price: gross - gross / (1 + rate), rounded to cents. 0 without a rate."""
+        if not gross or not tax or getattr(tax, 'is_no_tax', False) or not tax.percentage:
+            return Decimal('0.00')
+        gross = Decimal(str(gross))
+        net = (gross / (1 + Decimal(str(tax.percentage)) / 100)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        return gross - net
 
 
 
@@ -1084,6 +1114,11 @@ class Vehicle(models.Model):
             return None
 
     @property
+    def buy_has_no_vat(self):
+        """True when the buy price holds no VAT the dealer gets back (no rate, a no-tax rate, or 0 %)."""
+        return not self.buy_tax or self.buy_tax.is_no_tax or not self.buy_tax.percentage
+
+    @property
     def sale_price_net(self):
         if self.sale_price is None:
             return None
@@ -1096,6 +1131,16 @@ class Vehicle(models.Model):
             if tax_percent == Decimal('0'):
                 return gross.quantize(Decimal('0.01'))
             tax_rate = tax_percent / Decimal('100')
+            # 26 Nov 2026 (user agreed): bought without VAT, sold with VAT -> VAT only on the margin.
+            # Example: buy 3.000, sell 4.000 at 19 % -> VAT 1.000 - 1.000/1,19 = 159,66, net sale 3.840,34,
+            # profit 840,34 (before, VAT came off the whole 4.000: net sale 3.361,34, profit 361,34).
+            # No VAT on a loss. A car bought with VAT keeps the full split (it gets the buy VAT back).
+            if self.buy_price is not None and self.buy_has_no_vat:
+                margin = gross - Decimal(self.buy_price)
+                vat = Decimal('0')
+                if margin > 0:
+                    vat = margin - (margin / (Decimal('1') + tax_rate)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                return (gross - vat).quantize(Decimal('0.01'))
             net = gross / (Decimal('1') + tax_rate)
             return net.quantize(Decimal('0.01'))
         except (InvalidOperation, ZeroDivisionError):
@@ -1174,16 +1219,18 @@ class Vehicle(models.Model):
     @property
     def buy_price_taxes(self):
         """Legacy compat: computed buy tax amount from FK relationship."""
-        if self.buy_price and self.buy_tax and self.buy_tax.percentage:
-            return float(self.buy_price) * float(self.buy_tax.percentage) / 100
-        return 0
+        # 26 Nov 2026: the VAT inside the typed (gross) buy price, not added on top
+        return self._vat_inside_gross(self.buy_price, self.buy_tax)
 
     @property
     def sale_price_taxes(self):
         """Legacy compat: computed sale tax amount from FK relationship."""
-        if self.sale_price and self.sale_tax and self.sale_tax.percentage:
-            return float(self.sale_price) * float(self.sale_tax.percentage) / 100
-        return 0
+        # 26 Nov 2026: the VAT inside the typed (gross) sale price, not added on top. Same rule as
+        # sale_price_net, so a car bought without VAT only owes VAT on the margin
+        net = self.sale_price_net
+        if not self.sale_price or net is None:
+            return Decimal('0.00')
+        return Decimal(str(self.sale_price)) - net
 
     # Also provide 'manufacturer' as an alias for legacy code that accesses vehicle.manufacturer directly
     @property
@@ -1210,6 +1257,30 @@ class Vehicle(models.Model):
         unique_together = ['business', 'internal_id']
         ordering = ['business', 'internal_id']
 
+    @staticmethod
+    def next_sale_invoice_number(business) -> str:
+        """Reserve the next invoice number "Rng-NNNN" for this business.
+
+        Takes the higher of the stored counter and the highest "Rng-" number on any car, adds 1 and
+        stores it, so numbers stay unique even after a car is deleted or a number was typed by hand.
+        """
+        import re
+        from django.db import transaction as db_transaction
+
+        with db_transaction.atomic():
+            counter, _ = SaleInvoiceCounter.objects.select_for_update().get_or_create(business=business)
+            highest = counter.last_number
+            for number in Vehicle.objects.filter(
+                business=business, sale_invoice_number__istartswith='Rng-'
+            ).values_list('sale_invoice_number', flat=True):
+                match = re.fullmatch(r'Rng-(\d+)', (number or '').strip(), flags=re.IGNORECASE)
+                if match:
+                    highest = max(highest, int(match.group(1)))
+            next_number = highest + 1
+            counter.last_number = next_number
+            counter.save(update_fields=['last_number'])
+        return f"Rng-{next_number:04d}"
+
     def save(self, *args, **kwargs):
         # Auto-generate internal_id if not provided
         if not self.internal_id:
@@ -1220,20 +1291,9 @@ class Vehicle(models.Model):
 
         # Auto-generate invoice number if not provided
         if not self.sale_invoice_number and self.pk:
-            # Get the business ID
-
-
-            # Count existing invoices for this business
-            existing_count = Vehicle.objects.filter(
-                business=self.business,
-                sale_invoice_number__isnull=False
-            ).count()
-
-            # Generate sequential number
-            sequential_number = existing_count + 1
-
-            # Create invoice number
-            self.sale_invoice_number = f"Rng-{sequential_number:04d}"
+            # Next = highest number ever given out + 1, so a number is never repeated
+            # (was "count + 1", which repeated a number after a car was deleted)
+            self.sale_invoice_number = Vehicle.next_sale_invoice_number(self.business)
 
         # Keep legacy manufacturer_model in sync with model FK
         if self.model and not self.manufacturer_model:

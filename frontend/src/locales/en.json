@@ -25,6 +25,7 @@
         "inactive_entities": "Inactive"
     },
     "vehicles": {
+        "statusChangeNotAvailable": "Status change not available",
         "editTitle": "Edit",
         "title": "Vehicles",
         "allVehicles": "All Vehicles",
@@ -121,6 +122,7 @@
         "notFoundDesc": "The vehicle with ID #{{id}} could not be found or has been removed.",
         "vehicleLabel": "Vehicle",
         "metrics": {
+            "marginNetFormula": "Net Profit ÷ Sale Net × 100",
             "breakdownTitle": "Financial Calculations & Breakdown",
             "kpis": "KPIs",
             "finalValue": "Final value",
@@ -333,6 +335,21 @@
         "unexpectedError": "An unexpected error occurred"
     },
     "common": {
+        "uploading": "Uploading...",
+        "nextReviewItem": "Next review item",
+        "previousReviewItem": "Previous review item",
+        "nextItem": "Next {{label}}",
+        "previousItem": "Previous {{label}}",
+        "record": "Record",
+        "confirm": "Confirm",
+        "processing": "Processing...",
+        "expand": "Expand",
+        "collapse": "Collapse",
+        "all": "All",
+        "no": "No",
+        "yes": "Yes",
+        "browse": "Browse folder...",
+        "view": "View",
         "notifications": "Notifications",
         "switchToLight": "Switch to light mode",
         "switchToDark": "Switch to dark mode",
@@ -458,6 +475,7 @@
         "inactive": "Inactive"
     },
     "transactions": {
+        "importNow": "Import now",
         "totals": "Totals",
         "hideTotals": "Hide Totals",
         "showTotalsTooltip": "Show financial totals",
@@ -641,6 +659,11 @@
         "errorCreate": "Failed to create employee. Username may already exist."
     },
     "choices": {
+        "protectedClassesNotice": "Protected system choice classes cannot be modified.",
+        "noStandardMakes": "No standard catalog makes available.",
+        "pageOf": "Page {{current}} of {{total}}",
+        "models": "models",
+        "atLeastOneScopeRequired": "Please select at least one applicable area (Buy, Sale, or Transactions).",
         "title": "Choices Management",
         "subtitle": "Add, deactivate, or reactivate dropdown options for vehicles and transactions",
         "addNew": "Add New",
@@ -944,6 +967,11 @@
         "taxBalance": "Tax Balance"
     },
     "vehicleForm": {
+        "neededInStage": "This field is needed in this stage. The old value was put back.",
+        "clickOrDrag": "Click or drag",
+        "noModelsAvailable": "No models (optional)",
+        "noMakeSelected": "None / Not required",
+        "confirmChangeVehicleType": "Changing vehicle class may reset incompatible body type, make, and door selections. Do you want to proceed?",
         "vehicleDetails": "Vehicle Details",
         "identificationLogistics": "Identification & Logistics",
         "purchaseDetails": "Purchase Details",
@@ -1006,6 +1034,7 @@
         "net": "Net",
         "gross": "Gross",
         "tax": "Tax",
+        "taxOnMargin": "Tax on margin",
         "enterDescription": "Enter vehicle public description...",
         "enterComments": "Internal notes, issues, reminders...",
         "firstReg": "First Reg.",
@@ -1335,6 +1364,29 @@
         "previousDocument": "Previous"
     },
     "mobileDe": {
+        "testModeHint": "Simulated: nothing is sent to mobile.de",
+        "testMode": "Test mode",
+        "quickTags": "Quick insert",
+        "noPhotos": "No photos uploaded yet. Add at least one photo.",
+        "addPhoto": "Add photo",
+        "co2Emissions": "Combined CO₂ emissions (g/km)",
+        "badgeNone": "None",
+        "badgeRed": "Red (2)",
+        "badgeYellow": "Yellow (3)",
+        "badgeGreen": "Green (4)",
+        "huDateHint": "Month until which the main inspection is valid (format YYYY-MM).",
+        "huDate": "HU / TÜV expiry (YYYY-MM)",
+        "new": "New vehicle",
+        "used": "Used vehicle",
+        "manual": "Manual",
+        "automatic": "Automatic",
+        "transmission": "Transmission",
+        "tabDescription": "Description",
+        "tabGallery": "Photos",
+        "tabEmissions": "EnVKV / emissions",
+        "tabFeatures": "Equipment",
+        "tabSpecs": "Specs & pricing",
+        "transmissionRequired": "Transmission is required to publish on mobile.de.",
         "title": "mobile.de Marketplace Listing",
         "liveListingTooltip": "Live on mobile.de - Click to manage or view insights",
         "configureCredentialsTooltip": "Configure mobile.de credentials in Settings first.",

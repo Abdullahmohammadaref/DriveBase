@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import api from "@/lib/api"
 import { vehicleKeys } from "@/hooks/useVehicles"
 import { Button } from "@/components/ui/button"
-import { withMediaCacheKey } from "@/lib/utils"
+import { formatCurrency, withMediaCacheKey } from "@/lib/utils"
 import type { VehicleListItem } from "@/types/vehicle"
 import { VehiclePipeline, VehicleStatus } from "./VehiclePipeline"
 
@@ -54,7 +54,7 @@ export function VehicleCard({
     const formatPrice = (price: number | string | null | undefined): string => {
         if (price === null || price === undefined) return "—"
         const num = typeof price === 'string' ? parseFloat(price) : price
-        return isNaN(num) ? "—" : `€${num.toFixed(2)}`
+        return isNaN(num) ? "—" : formatCurrency(num)
     }
 
     // Can generate any contract?

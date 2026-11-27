@@ -16,8 +16,8 @@
 /** Annual target return rate for holding cost calculation (10%) */
 export const ANNUAL_TARGET_RATE = 0.10
 
-/** Target margin for break-even price calculation (10%) */
-export const TARGET_MARGIN = 0.10
+// Total profit, VAT liability, ROI and break-even were removed on 25 Nov 2026 (numbers audit);
+// their code is kept in .agents/artifacts/numbers-audit/retired-metrics.md
 
 // =============================================================================
 // Helpers
@@ -115,6 +115,26 @@ export function calcSaleNetFromPercentage(
     return roundMoney(g / divisor)
 }
 
+/**
+ * 26 Nov 2026 (user agreed): a car bought WITHOUT VAT and sold with VAT only owes VAT on the margin.
+ * saleTax = margin − margin ÷ (1 + rate), 0 on a loss.
+ * Example: buy 3.000, sell 4.000 at 19 % → 1.000 − 840,34 = 159,66 (not 638,66 off the whole price).
+ */
+export function calcSaleTaxOnMargin(
+    saleGross: number | null | undefined,
+    buyGross: number | null | undefined,
+    taxPercentage: number | null | undefined,
+): number | null {
+    const g = safeNum(saleGross)
+    const b = safeNum(buyGross)
+    const pct = safeNum(taxPercentage)
+    if (g === null) return null
+    if (pct === null || pct === 0 || b === null) return calcSaleTaxAmount(g, pct)
+    const margin = g - b
+    if (margin <= 0) return 0
+    return roundMoney(margin - roundMoney(margin / (1 + pct / 100)))
+}
+
 // =============================================================================
 // Transaction Aggregation
 // =============================================================================
@@ -179,38 +199,28 @@ export function calcNetExpensesEarnings(
 // Derived Metrics
 // =============================================================================
 
-/** COGS = buyNet + netExpensesEarnings */
+/** COGS = buyNet + expenses − earnings (netExpensesEarnings is earnings − expenses, so it is subtracted) */
 export function calcCOGS(
     buyNet: number | null | undefined,
     netExpensesEarnings: number | null | undefined = 0,
 ): number | null {
     const bn = safeNum(buyNet)
     if (bn === null) return null
-    return roundMoney(bn + (safeNum(netExpensesEarnings) ?? 0))
+    return roundMoney(bn - (safeNum(netExpensesEarnings) ?? 0))
 }
 
-/** Gross COGS = buyGross + netExpensesEarnings */
+/** Gross COGS = buyGross + expenses − earnings */
 export function calcGrossCOGS(
     buyGross: number | null | undefined,
     netExpensesEarnings: number | null | undefined = 0,
 ): number | null {
     const bg = safeNum(buyGross)
     if (bg === null) return null
-    return roundMoney(bg + (safeNum(netExpensesEarnings) ?? 0))
+    return roundMoney(bg - (safeNum(netExpensesEarnings) ?? 0))
 }
 
-/** grossProfit = (saleGross − buyGross) + netExpensesEarnings */
-export function calcGrossProfit(
-    saleGross: number | null | undefined,
-    buyGross: number | null | undefined,
-    netExpensesEarnings: number | null | undefined = 0,
-): number | null {
-    const sg = safeNum(saleGross)
-    const bg = safeNum(buyGross)
-    if (sg === null || bg === null) return null
-    const netExp = safeNum(netExpensesEarnings) ?? 0
-    return roundMoney(sg - bg + netExp)
-}
+// calcGrossProfit was removed on 26 Nov 2026 (decision 6: one profit figure, the net one);
+// its code is kept in .agents/artifacts/numbers-audit/retired-metrics.md
 
 /** netProfit = (saleNet − buyNet) + netExpensesEarnings */
 export function calcNetProfit(
@@ -225,16 +235,6 @@ export function calcNetProfit(
     return roundMoney(sn - bn + netExp)
 }
 
-/** totalProfit = netProfit − taxLiability  (the real bottom line) */
-export function calcTotalProfit(
-    netProfit: number | null | undefined,
-    taxLiability: number | null | undefined,
-): number | null {
-    const np = safeNum(netProfit)
-    if (np === null) return null
-    return roundMoney(np - (safeNum(taxLiability) ?? 0))
-}
-
 /** revenue = saleNet */
 export function calcRevenue(
     saleNet: number | null | undefined,
@@ -242,26 +242,15 @@ export function calcRevenue(
     return safeNum(saleNet)
 }
 
-/** profitMargin = (grossProfit ÷ saleNet) × 100, displayed as % */
+/** profitMargin = (netProfit ÷ saleNet) × 100, displayed as %. Both sides without VAT (one basis) */
 export function calcProfitMargin(
-    grossProfit: number | null | undefined,
+    netProfit: number | null | undefined,
     saleNet: number | null | undefined,
 ): number | null {
-    const gp = safeNum(grossProfit)
+    const np = safeNum(netProfit)
     const sn = safeNum(saleNet)
-    if (gp === null || sn === null || sn === 0) return null
-    return roundMoney((gp / sn) * 100)
-}
-
-/** ROI = (grossProfit ÷ COGS) × 100, displayed as % */
-export function calcROI(
-    grossProfit: number | null | undefined,
-    cogs: number | null | undefined,
-): number | null {
-    const gp = safeNum(grossProfit)
-    const c = safeNum(cogs)
-    if (gp === null || c === null || c === 0) return null
-    return roundMoney((gp / c) * 100)
+    if (np === null || sn === null || sn === 0) return null
+    return roundMoney((np / sn) * 100)
 }
 
 /** daysOnStock = saleDate − purchaseDate (or today − purchaseDate if unsold) */
@@ -270,12 +259,19 @@ export function calcDaysOnStock(
     saleDate: string | null | undefined,
 ): number | null {
     if (!purchaseDate) return null
-    const buy = new Date(purchaseDate)
-    if (isNaN(buy.getTime())) return null
-    const end = saleDate ? new Date(saleDate) : new Date()
-    if (isNaN(end.getTime())) return null
-    const diffMs = end.getTime() - buy.getTime()
-    return Math.max(0, Math.round(diffMs / (1000 * 60 * 60 * 24)))
+    // Count whole calendar days, so the time of day never adds an extra day
+    const toDay = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())
+    const parseDay = (s: string): number | null => {
+        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s)
+        if (m) return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+        const d = new Date(s)
+        return isNaN(d.getTime()) ? null : toDay(d)
+    }
+    const buy = parseDay(purchaseDate)
+    if (buy === null) return null
+    const end = saleDate ? parseDay(saleDate) : toDay(new Date())
+    if (end === null) return null
+    return Math.max(0, Math.round((end - buy) / (1000 * 60 * 60 * 24)))
 }
 
 /** holdingCost = COGS × (annualRate ÷ 365) × daysOnStock */
@@ -301,35 +297,6 @@ export function calcAdjustedProfit(
     return roundMoney(tp - (hc ?? 0))
 }
 
-/**
- * taxLiability = |saleTaxAmount − buyTaxAmount|
- *
- * Represents the net VAT the business owes the government (Umsatzsteuerzahllast).
- * Both amounts are treated as positive (absolute values) before subtracting,
- * then the result is made absolute to handle the loss case (negative VAT → refund).
- *
- * Returns null if saleTaxAmount is null (sale not set yet, cannot compute liability).
- */
-export function calcTaxLiability(
-    buyTaxAmount: number | null | undefined,
-    saleTaxAmount: number | null | undefined,
-): number | null {
-    const b = safeNum(buyTaxAmount)
-    const s = safeNum(saleTaxAmount)
-    if (s === null) return null
-    return roundMoney(Math.abs(Math.abs(s) - Math.abs(b ?? 0)))
-}
-
-/** breakEvenPrice = COGS × (1 + targetMargin) */
-export function calcBreakEvenPrice(
-    cogs: number | null | undefined,
-    targetMargin: number = TARGET_MARGIN,
-): number | null {
-    const c = safeNum(cogs)
-    if (c === null) return null
-    return roundMoney(c * (1 + targetMargin))
-}
-
 // =============================================================================
 // Full Financial Summary (convenience)
 // =============================================================================
@@ -348,19 +315,13 @@ export interface VehicleFinancials {
     // Derived
     cogs: number | null
     grossCogs: number | null
-    grossProfit: number | null
     netProfit: number | null
-    totalProfit: number | null
     revenue: number | null
     profitMargin: number | null
-    roi: number | null
     daysOnStock: number | null
-    // VAT Liability — replaces Txn Expenses display; the net VAT owed to government
-    taxLiability: number | null
     // COMMENTED OUT — recoverable: uncomment calc call in calcVehicleFinancials + MetricCell in FinancialMetricsStrip
     // holdingCost: number | null
     // adjustedProfit: number | null
-    breakEvenPrice: number | null
 }
 
 export interface CalcVehicleFinancialsInput {
@@ -394,28 +355,27 @@ export function calcVehicleFinancials(input: CalcVehicleFinancialsInput): Vehicl
     }
 
     const saleGross = safeNum(rawSaleGross)
-    const saleTax = calcSaleTaxAmount(saleGross, rawSaleTaxPct)
-    const saleNet = calcSaleNetFromPercentage(saleGross, rawSaleTaxPct)
+    // Bought without VAT (no rate or 0 %) → VAT only on the margin, same rule as the server (Vehicle.sale_price_net)
+    const buyHasNoVat = !safeNum(input.buyTaxPercentage)
+    const marginRule = buyHasNoVat && buyGross !== null && saleGross !== null && !!safeNum(rawSaleTaxPct)
+    const saleTax = marginRule
+        ? calcSaleTaxOnMargin(saleGross, buyGross, rawSaleTaxPct)
+        : calcSaleTaxAmount(saleGross, rawSaleTaxPct)
+    const saleNet = marginRule
+        ? calcSaleNet(saleGross, saleTax)
+        : calcSaleNetFromPercentage(saleGross, rawSaleTaxPct)
 
     const netExpensesEarnings = calcNetExpensesEarnings(input.entries)
 
     const cogs = calcCOGS(buyNet, netExpensesEarnings)
     const grossCogs = calcGrossCOGS(buyGross, netExpensesEarnings)
-    const grossProfit = calcGrossProfit(saleGross, buyGross, netExpensesEarnings)
     const netProfit = calcNetProfit(saleNet, buyNet, netExpensesEarnings)
-    const taxLiability = calcTaxLiability(buyTax, saleTax)
-    const totalProfit = calcTotalProfit(netProfit, taxLiability)
     const revenue = calcRevenue(saleNet)
-    const profitMargin = calcProfitMargin(grossProfit, saleNet)
-    const roi = calcROI(grossProfit, cogs)
+    const profitMargin = calcProfitMargin(netProfit, saleNet)
     const daysOnStock = calcDaysOnStock(input.buyDate, rawSaleDate)
     // COMMENTED OUT — re-enable when holding cost logic is re-implemented correctly
     // const holdingCost = calcHoldingCost(cogs, daysOnStock, input.annualTargetRate)
     // const adjustedProfit = calcAdjustedProfit(totalProfit, holdingCost)
-    const breakEvenPrice = calcBreakEvenPrice(
-        cogs,
-        input.annualTargetRate != null ? input.annualTargetRate / 100 : TARGET_MARGIN
-    )
 
     return {
         buyGross,
@@ -427,17 +387,12 @@ export function calcVehicleFinancials(input: CalcVehicleFinancialsInput): Vehicl
         netExpensesEarnings,
         cogs,
         grossCogs,
-        grossProfit,
         netProfit,
-        totalProfit,
         revenue,
         profitMargin,
-        roi,
         daysOnStock,
-        taxLiability,
         // holdingCost,     // COMMENTED OUT
         // adjustedProfit,  // COMMENTED OUT
-        breakEvenPrice,
     }
 }
 

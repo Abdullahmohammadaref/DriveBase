@@ -9,9 +9,7 @@ import {
 
 interface FinancialMetricsStripProps {
     financials: VehicleFinancials
-    hideTransactions?: boolean
     compact?: boolean
-    annualTargetRate?: number
 }
 
 export interface KpiStep {
@@ -102,11 +100,11 @@ export function KpiModal({ kpi, onClose }: { kpi: KpiItem; onClose: () => void }
     )
 }
 
+// VAT liability, break-even, total profit and ROI were removed on 25 Nov 2026 (numbers audit);
+// their code is kept in .agents/artifacts/numbers-audit/retired-metrics.md
 export function FinancialMetricsStrip({
     financials: f,
-    hideTransactions = false,
     compact = false,
-    annualTargetRate = 10,
 }: FinancialMetricsStripProps) {
     const { t } = useTranslation()
     const [activeKpi, setActiveKpi] = useState<KpiItem | null>(null)
@@ -129,57 +127,15 @@ export function FinancialMetricsStrip({
         formula: t("vehicles.metrics.cogsFormula", "Buy Net + Expenses"),
         steps: [
             { label: t("vehicles.metrics.buyNet", "Buy Net"), value: fc(f.buyNet) },
-            { label: t("vehicles.metrics.netExpenses", "+ Net Expenses"), value: fc(f.netExpensesEarnings || 0) },
+            // netExpensesEarnings is earnings − expenses; cost goes up by expenses − earnings
+            { label: t("vehicles.metrics.netExpenses", "+ Net Expenses"), value: fc(-(f.netExpensesEarnings || 0)) },
             { label: t("vehicles.metrics.totalCogs", "= Total COGS"), value: fc(f.cogs) },
         ],
     })
 
-    // 2. VAT Liability
-    if (!hideTransactions) {
-        kpiList.push({
-            id: "vat",
-            label: t("vehicles.metrics.vatLiability", "VAT Liability"),
-            value: fc(f.taxLiability),
-            tone: f.taxLiability && f.taxLiability > 0 ? "warning" : "neutral",
-            formula: t("vehicles.metrics.vatLiabilityFormula", "|Sale VAT − Buy VAT|"),
-            steps: [
-                { label: t("vehicles.metrics.saleVat", "Sale VAT"), value: fc(f.saleTax) },
-                { label: t("vehicles.metrics.buyVat", "Buy VAT"), value: fc(f.buyTax) },
-                { label: t("vehicles.metrics.netVatLiability", "= Net VAT Liability"), value: fc(f.taxLiability) },
-            ],
-        })
-    }
+    // Gross profit was removed on 26 Nov 2026 (decision 6); code in retired-metrics.md
 
-    // 3. Break-Even
-    kpiList.push({
-        id: "break-even",
-        label: t("vehicles.metrics.breakEven", "Break-Even"),
-        value: fc(f.breakEvenPrice),
-        tone: "warning",
-        formula: t("vehicles.metrics.breakEvenFormula", "COGS × (1 + Target Return {{rate}}%)", { rate: annualTargetRate }),
-        steps: [
-            { label: t("vehicles.metrics.cogs", "COGS"), value: fc(f.cogs) },
-            { label: t("vehicles.metrics.targetReturnRate", "Target Return Rate"), value: `${annualTargetRate}%` },
-            { label: t("vehicles.metrics.breakEvenPrice", "= Break-Even Price"), value: fc(f.breakEvenPrice) },
-        ],
-    })
-
-    // 4. Gross Profit
-    kpiList.push({
-        id: "gross-profit",
-        label: t("vehicles.metrics.grossProfit", "Gross Profit"),
-        value: fc(f.grossProfit),
-        tone: f.grossProfit !== null && f.grossProfit >= 0 ? "success" : f.grossProfit !== null ? "danger" : "neutral",
-        formula: t("vehicles.metrics.grossProfitFormula", "Sale Gross − Buy Gross + Expenses/Earnings"),
-        steps: [
-            { label: t("vehicles.metrics.saleGross", "Sale Gross"), value: fc(f.saleGross) },
-            { label: t("vehicles.metrics.buyGrossMinus", "− Buy Gross"), value: fc(f.buyGross) },
-            { label: t("vehicles.metrics.netExpensesEarningsPlus", "+ Net Expenses/Earnings"), value: fc(f.netExpensesEarnings) },
-            { label: t("vehicles.metrics.grossProfitEquals", "= Gross Profit"), value: fc(f.grossProfit) },
-        ],
-    })
-
-    // 5. Net Profit
+    // 2. Net Profit
     kpiList.push({
         id: "net-profit",
         label: t("vehicles.metrics.netProfit", "Net Profit"),
@@ -194,54 +150,26 @@ export function FinancialMetricsStrip({
         ],
     })
 
-    // 6. Total Profit
-    kpiList.push({
-        id: "total-profit",
-        label: t("vehicles.metrics.totalProfit", "Total Profit"),
-        value: fc(f.totalProfit),
-        tone: f.totalProfit !== null && f.totalProfit >= 0 ? "success" : f.totalProfit !== null ? "danger" : "neutral",
-        formula: t("vehicles.metrics.totalProfitFormula", "Net Profit − VAT Liability"),
-        steps: [
-            { label: t("vehicles.metrics.netProfit", "Net Profit"), value: fc(f.netProfit) },
-            { label: t("vehicles.metrics.vatLiabilityMinus", "− VAT Liability"), value: fc(f.taxLiability) },
-            { label: t("vehicles.metrics.totalProfitEquals", "= Total Profit"), value: fc(f.totalProfit) },
-        ],
-    })
-
-    // 7. Margin
+    // 3. Margin
     kpiList.push({
         id: "margin",
         label: t("vehicles.metrics.margin", "Margin"),
         value: f.profitMargin !== null ? formatPercent(f.profitMargin) : "—",
         tone: f.profitMargin !== null && f.profitMargin >= 0 ? "success" : f.profitMargin !== null ? "danger" : "neutral",
-        formula: t("vehicles.metrics.marginFormula", "Gross Profit ÷ Sale Net × 100"),
+        formula: t("vehicles.metrics.marginNetFormula", "Net Profit ÷ Sale Net × 100"),
         steps: [
-            { label: t("vehicles.metrics.grossProfit", "Gross Profit"), value: fc(f.grossProfit) },
+            { label: t("vehicles.metrics.netProfit", "Net Profit"), value: fc(f.netProfit) },
             { label: t("vehicles.metrics.saleNet", "Sale Net"), value: fc(f.saleNet) },
             { label: t("vehicles.metrics.marginPercentEquals", "= Margin %"), value: f.profitMargin !== null ? formatPercent(f.profitMargin) : "—" },
-        ],
-    })
-
-    // 8. ROI
-    kpiList.push({
-        id: "roi",
-        label: t("vehicles.metrics.roi", "ROI"),
-        value: f.roi !== null ? formatPercent(f.roi) : "—",
-        tone: f.roi !== null && f.roi >= 0 ? "success" : f.roi !== null ? "danger" : "neutral",
-        formula: t("vehicles.metrics.roiFormula", "Gross Profit ÷ COGS × 100"),
-        steps: [
-            { label: t("vehicles.metrics.grossProfit", "Gross Profit"), value: fc(f.grossProfit) },
-            { label: t("vehicles.metrics.cogs", "COGS"), value: fc(f.cogs) },
-            { label: t("vehicles.metrics.roiPercentEquals", "= ROI %"), value: f.roi !== null ? formatPercent(f.roi) : "—" },
         ],
     })
 
     if (compact) {
         return (
             <div className="flex items-center gap-2 text-xs">
-                {f.totalProfit !== null && (
-                    <span className={f.totalProfit >= 0 ? "font-semibold text-success" : "font-semibold text-danger"}>
-                        {formatCurrency(f.totalProfit)}
+                {f.netProfit !== null && (
+                    <span className={f.netProfit >= 0 ? "font-semibold text-success" : "font-semibold text-danger"}>
+                        {formatCurrency(f.netProfit)}
                     </span>
                 )}
                 {f.profitMargin !== null && (

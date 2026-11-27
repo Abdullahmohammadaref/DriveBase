@@ -3,6 +3,7 @@ import { Loader2 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { useAuth } from "@/lib/auth"
 import { SUPPORTED_LOCALES, DEFAULT_LOCALE, type SupportedLocale } from "@/lib/i18n"
+import { getHomePath } from "@/lib/homePath"
 
 /**
  * Helper to construct the dashboard route respecting current locale
@@ -57,7 +58,7 @@ export function ProtectedRoute() {
 
         if (userSlug !== urlSlug) {
             // Wrong business - redirect to correct one
-            const target = locale ? `/${userSlug}/${locale}/dashboard` : `/${userSlug}/dashboard`
+            const target = locale ? `/${userSlug}/${locale}/vehicles` : `/${userSlug}/vehicles`
             return <Navigate to={target} replace />
         }
     }
@@ -81,9 +82,9 @@ export function RootRedirect() {
         )
     }
 
-    // If authenticated AND has a valid business, redirect to dashboard
+    // If authenticated AND has a valid business, redirect to the start page (vehicles)
     if (isAuthenticated && user && user.business_slug) {
-        return <Navigate to={getDashboardPath(user.business_slug, i18n.language)} replace />
+        return <Navigate to={getHomePath(user.business_slug, i18n.language)} replace />
     }
 
     // Not authenticated or no business - redirect to login
@@ -107,9 +108,9 @@ export function PublicOnlyRoute() {
         )
     }
 
-    // If already authenticated with business, redirect to dashboard
+    // If already authenticated with business, redirect to the start page (vehicles)
     if (isAuthenticated && user && user.business_slug) {
-        return <Navigate to={getDashboardPath(user.business_slug, i18n.language)} replace />
+        return <Navigate to={getHomePath(user.business_slug, i18n.language)} replace />
     }
 
     // Unauthenticated guest - render auth page
