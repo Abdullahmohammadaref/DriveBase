@@ -83,7 +83,7 @@ export function TransactionFiltersSidebar({
 
             return newFilters
         })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
     }, [onApplyFilters])
 
     return (
@@ -296,7 +296,7 @@ export function TransactionFiltersSidebar({
                                     onChange={(e) =>
                                         updateFilter("min_date", e.target.value || undefined, true)
                                     }
-                                    onClick={(e) => { try { e.currentTarget.showPicker(); } catch (err) { } }}
+                                    onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* showPicker is not supported in every browser */ } }}
                                 />
                             </div>
                             <div className="space-y-2">
@@ -309,7 +309,7 @@ export function TransactionFiltersSidebar({
                                     onChange={(e) =>
                                         updateFilter("max_date", e.target.value || undefined, true)
                                     }
-                                    onClick={(e) => { try { e.currentTarget.showPicker(); } catch (err) { } }}
+                                    onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* showPicker is not supported in every browser */ } }}
                                 />
                             </div>
                         </div>

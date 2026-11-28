@@ -184,8 +184,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 success: true,
                 message: response.data.message || "Password updated successfully!",
             }
-        } catch (error: any) {
-            const message = error.response?.data?.detail || "Failed to update password."
+        } catch (error: unknown) {
+            const message = authErrorMessage(error, "Failed to update password.")
             return { success: false, message }
         }
     }
@@ -245,6 +245,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 // Hooks
 // =============================================================================
 
+// eslint-disable-next-line react-refresh/only-export-components -- kept next to its component/provider; only affects hot reload during development
 export function useAuth() {
     const context = useContext(AuthContext)
     if (!context) {
@@ -256,6 +257,7 @@ export function useAuth() {
 /**
  * Get business slug from URL params
  */
+// eslint-disable-next-line react-refresh/only-export-components -- kept next to its component/provider; only affects hot reload during development
 export function useBusinessSlug(): string | null {
     const params = useParams<{ business_slug: string }>()
     const auth = useAuth()
@@ -265,6 +267,7 @@ export function useBusinessSlug(): string | null {
 /**
  * Require authentication - redirects to login if not authenticated
  */
+// eslint-disable-next-line react-refresh/only-export-components -- kept next to its component/provider; only affects hot reload during development
 export function useRequireAuth(): AuthState & { businessSlug: string | null } {
     const auth = useAuth()
     const navigate = useNavigate()

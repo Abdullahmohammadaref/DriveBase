@@ -27,7 +27,10 @@ import { findMatchingStandardOption } from "@/lib/choiceMatching"
 interface Choice {
     id: number
     name: string
-    [key: string]: any
+    // 27 Nov 2026: the extra fields this select reads, instead of "any field"
+    is_protected?: boolean
+    mobile_de_mapping?: string | null
+    vehicle_classes?: string[]
 }
 
 interface DynamicSelectProps {

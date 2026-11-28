@@ -22,6 +22,7 @@ from django.conf.urls.static import static
 from django.conf.urls.i18n import i18n_patterns
 from django.http import JsonResponse, FileResponse, Http404
 from django.views.decorators.csrf import ensure_csrf_cookie
+from django.shortcuts import redirect
 from django.middleware.csrf import get_token
 
 # Django Ninja API
@@ -176,15 +177,26 @@ urlpatterns = [
     path('api/', api.urls),
 ]
 
+def legacy_login_redirect(request):
+    """The old login page address, now sending people to the React login page (27 Nov 2026).
+
+    The old Django pages (manager/views.py, manager/urls.py) were removed. This one address is kept because
+    the private PDF files still call reverse('user-login') in a branch that should never run.
+    """
+    from manager.auth_api import get_frontend_url
+    return redirect(f"{get_frontend_url()}/login")
+
+
 urlpatterns += i18n_patterns(
     path('admin/', admin.site.urls),
-    path('', include('manager.urls')),
+    path('login', legacy_login_redirect, name='user-login'),
     path('rosetta/', include('rosetta.urls')),
     path('i18n/', include('django.conf.urls.i18n')),
     prefix_default_language=False,
 )
 
-handler404 = 'manager.views.custom_404'
+# 27 Nov 2026: handler404 pointed to manager.views.custom_404, which rendered a 404.html that no longer
+# exists (so it failed). With the old pages removed, Django's own 404 answer is used.
 # handler500 = 'manager.views.custom_500'
 
 if settings.DEBUG:

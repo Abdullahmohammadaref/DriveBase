@@ -58,7 +58,7 @@ export function useDataSovereigntySync() {
   const refreshDbInfo = useCallback(async () => {
     if (!isTauri() || !user) return
     try {
-      const bizId = (user as any).business_id || (user as any).business?.id || 1
+      const bizId = (user as { business_id?: number; business?: { id?: number } }).business_id || (user as { business?: { id?: number } }).business?.id || 1
       const info = await getLocalDatabaseInfo(bizId)
       const cachedFiles = await getCachedMediaFiles()
       setState((prev) => ({
@@ -87,7 +87,7 @@ export function useDataSovereigntySync() {
     }))
 
     try {
-      const bizId = (user as any).business_id || (user as any).business?.id || 1
+      const bizId = (user as { business_id?: number; business?: { id?: number } }).business_id || (user as { business?: { id?: number } }).business?.id || 1
 
       // 1. Download SQLite database snapshot
       const dbResponse = await api.get("/sync/business-sqlite", {
@@ -165,13 +165,13 @@ export function useDataSovereigntySync() {
         totalMediaCount: totalMedia,
         syncProgress: null,
       }))
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("[DataSovereignty] Sync failed:", err)
       setState((prev) => ({
         ...prev,
         isSyncing: false,
         syncProgress: null,
-        error: err?.message || "Sync failed",
+        error: (err instanceof Error && err.message) || "Sync failed",
       }))
     } finally {
       isSyncingRef.current = false
@@ -208,7 +208,7 @@ export function useDataSovereigntySync() {
 
   const exportZip = useCallback(async () => {
     if (!user) return null
-    const bizId = (user as any).business_id || (user as any).business?.id || 1
+    const bizId = (user as { business_id?: number; business?: { id?: number } }).business_id || (user as { business?: { id?: number } }).business?.id || 1
     return exportDisasterRecoveryZip(bizId)
   }, [user])
 

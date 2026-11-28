@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from "react"
 import { useNavigate, useParams } from "react-router-dom"
-import { useForm, type Path } from "react-hook-form"
+import { useForm, type FieldErrors, type Path, type PathValue, type Resolver, type SetValueConfig } from "react-hook-form"
 import { useTranslation } from "react-i18next"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useMutation, useQueryClient, useQuery } from "@tanstack/react-query"
@@ -74,7 +74,8 @@ const NEEDED_WHEN_SOLD = new Set(["sale_price", "sale_date", "sale_payment_metho
 const NUMBER_FIELDS = new Set(["power_kw", "year_of_construction", "kilometer", "buy_price", "sale_price"])
 
 // A field name of the vehicle form
-type VehicleFormField = Path<VehicleCreateInput | VehicleUpdateInput>
+type VehicleFormValues = VehicleCreateInput | VehicleUpdateInput
+type VehicleFormField = Path<VehicleFormValues>
 
 // Valid status values type
 type VehicleStatus = "purchased" | "ready_for_sale" | "reserved" | "sold" | "inactive"
@@ -264,9 +265,13 @@ export function VehicleForm({
 
     // --- Dynamic Form Validation Resolver ---
     const formResolver = useCallback(
-        (values: any, context: any, options: any) => {
+        // The schema depends on the vehicle type (doors, make and body can be optional), so it is picked per check.
+        // zodResolver is typed to each schema; all of them validate the same form values.
+        (values: VehicleFormValues, context: unknown, options: Parameters<Resolver<VehicleFormValues>>[2]) => {
+            const run = (schema: Parameters<typeof zodResolver>[0]) =>
+                (zodResolver(schema) as unknown as Resolver<VehicleFormValues>)(values, context, options)
             if (isEditing) {
-                return (zodResolver(vehicleUpdateSchema) as any)(values, context, options)
+                return run(vehicleUpdateSchema)
             }
             const vtId = values.vehicle_type_id
             let reqDoors = true
@@ -298,9 +303,9 @@ export function VehicleForm({
             }
             const keineOption = choices?.doors?.find(d => d.name.toLowerCase() === 'keine')
             if (isEditing) {
-                return (zodResolver(getVehicleUpdateSchema(reqDoors, keineOption?.id)) as any)(values, context, options)
+                return run(getVehicleUpdateSchema(reqDoors, keineOption?.id))
             }
-            return (zodResolver(getVehicleCreateSchema(reqDoors, keineOption?.id, reqMakeAndBody)) as any)(values, context, options)
+            return run(getVehicleCreateSchema(reqDoors, keineOption?.id, reqMakeAndBody))
         },
         [isEditing, choices?.vehicle_types, choices?.doors]
     )
@@ -315,7 +320,7 @@ export function VehicleForm({
         clearErrors,
         formState: { errors },
     } = useForm<VehicleCreateInput | VehicleUpdateInput>({
-        resolver: formResolver as any,
+        resolver: formResolver,
         defaultValues: isEditing ? {
             status: (vehicle?.status ?? "purchased") as VehicleStatus,
             branch_id: vehicle?.branch_id ?? undefined,
@@ -378,6 +383,14 @@ export function VehicleForm({
             key_number_id: undefined,
         },
     })
+
+    // 27 Nov 2026: sets a field by name. The values come from generic inputs (or clear a field with
+    // undefined/null); the zod schema checks them, so the per-field TypeScript type is not enforced here.
+    const setFieldValue = useCallback(
+        (field: VehicleFormField, value: unknown, options?: SetValueConfig) =>
+            setValue(field, value as PathValue<VehicleFormValues, VehicleFormField>, options),
+        [setValue],
+    )
 
     // --- Cascading Taxonomy & Vehicle Class Resolution ---
     const watchedVehicleTypeId = watch("vehicle_type_id")
@@ -550,14 +563,14 @@ export function VehicleForm({
 
     const handleDropdownChange = useCallback((field: string, value: number | string | null | undefined) => {
         if ((value === null || value === undefined || value === 0) && restoreNeededField(field)) return
-        setValue(field as any, value as any)
+        setFieldValue(field as VehicleFormField, value)
         if (isEditing && onAutoSave && !isInitializingRef.current) {
             onAutoSave({ [field]: value ?? null } as Partial<VehicleUpdateInput>)
         }
         if (field === "key_number_id") {
             invalidateKeyChoiceCaches()
         }
-    }, [setValue, isEditing, onAutoSave, invalidateKeyChoiceCaches, restoreNeededField])
+    }, [setFieldValue, isEditing, onAutoSave, invalidateKeyChoiceCaches, restoreNeededField])
 
     const handleVehicleTypeChange = useCallback(
         (val: number | null) => {
@@ -592,7 +605,7 @@ export function VehicleForm({
                 }
             } else {
                 if (watch("doors_id") === keineOption?.id) {
-                    setValue("doors_id", undefined as any)
+                    setFieldValue("doors_id", undefined)
                     if (isEditing && onAutoSave && !isInitializingRef.current) {
                         onAutoSave({ doors_id: undefined })
                     }
@@ -614,8 +627,8 @@ export function VehicleForm({
                 if (curMake) {
                     const makeClasses = curMake.vehicle_classes || (newTarget === "Car" ? ["Car"] : [])
                     if (!makeClasses.includes(newTarget)) {
-                        setValue("make_id", undefined as any)
-                        setValue("model_id", undefined as any)
+                        setFieldValue("make_id", undefined)
+                        setFieldValue("model_id", undefined)
                         if (isEditing && onAutoSave && !isInitializingRef.current) {
                             onAutoSave({ make_id: undefined, model_id: undefined })
                         }
@@ -630,7 +643,7 @@ export function VehicleForm({
                 if (curBody) {
                     const bodyClasses = curBody.vehicle_classes || (newTarget === "Car" ? ["Car"] : [])
                     if (!bodyClasses.includes(newTarget)) {
-                        setValue("body_type_id", undefined as any)
+                        setFieldValue("body_type_id", undefined)
                         if (isEditing && onAutoSave && !isInitializingRef.current) {
                             onAutoSave({ body_type_id: undefined })
                         }
@@ -638,11 +651,11 @@ export function VehicleForm({
                 }
             }
         },
-        [isEditing, watch, handleDropdownChange, choices, setValue, clearErrors, onAutoSave, t]
+        [isEditing, watch, handleDropdownChange, choices, setValue, setFieldValue, clearErrors, onAutoSave, t]
     )
 
     const handleTextChange = useCallback((field: string, value: string) => {
-        setValue(field as any, value as any)
+        setFieldValue(field as VehicleFormField, value)
         if (isEditing && onAutoSaveDebounced && !isInitializingRef.current) {
             if (!value && isNeededInStage(field)) {
                 // put back on leaving the field; undefined cancels a half-typed value waiting to be saved
@@ -651,11 +664,11 @@ export function VehicleForm({
             }
             onAutoSaveDebounced({ [field]: value } as Partial<VehicleUpdateInput>)
         }
-    }, [setValue, isEditing, onAutoSaveDebounced, isNeededInStage])
+    }, [setFieldValue, isEditing, onAutoSaveDebounced, isNeededInStage])
 
     const handleNumberChange = useCallback((field: string, value: string, parseFunc: (v: string) => number | undefined = (v) => v ? parseInt(v) : undefined) => {
         const numVal = parseFunc(value)
-        setValue(field as any, numVal as any)
+        setFieldValue(field as VehicleFormField, numVal)
         if (isEditing && onAutoSaveDebounced && !isInitializingRef.current) {
             // Empty: an optional field is really emptied; a needed one is put back on leaving the field.
             // Sending undefined cancels a half-typed value still waiting to be saved (e.g. "1" after backspacing)
@@ -665,15 +678,15 @@ export function VehicleForm({
             }
             onAutoSaveDebounced({ [field]: numVal ?? null } as Partial<VehicleUpdateInput>)
         }
-    }, [setValue, isEditing, onAutoSaveDebounced, isNeededInStage])
+    }, [setFieldValue, isEditing, onAutoSaveDebounced, isNeededInStage])
 
     const handleDateChange = useCallback((field: string, value: string) => {
-        setValue(field as any, value as any)
+        setFieldValue(field as VehicleFormField, value)
         if (isEditing && onAutoSave && !isInitializingRef.current) {
             if (!value && isNeededInStage(field)) return  // put back on leaving the field
             onAutoSave({ [field]: value || null } as Partial<VehicleUpdateInput>)
         }
-    }, [setValue, isEditing, onAutoSave, isNeededInStage])
+    }, [setFieldValue, isEditing, onAutoSave, isNeededInStage])
 
     // --- Entity Modal Callbacks ---
     const handleOpenEntityModal = useCallback((target: "seller_id" | "buyer_id") => {
@@ -788,6 +801,9 @@ export function VehicleForm({
             })
             setTimeout(() => { isInitializingRef.current = false }, 500)
         }
+        // Intended: fill the form when another car is opened, not after every refresh of the same car
+        // (that would overwrite what is being typed)
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [vehicle?.internal_id, isEditing, reset, choices?.tax_percentages])
 
     useEffect(() => {
@@ -929,11 +945,11 @@ export function VehicleForm({
         setValue("status", newStatus as VehicleStatus, { shouldDirty: true })
 
         if (newStatus === "sold" || newStatus === "inactive") {
-            setValue("key_number_id", null as any, { shouldDirty: true })
+            setFieldValue("key_number_id", null, { shouldDirty: true })
         }
 
         if (isEditing && onAutoSave && !isInitializingRef.current) {
-            const updateData: any = { status: newStatus }
+            const updateData: Record<string, unknown> = { status: newStatus }
             if (newStatus === "sold" || newStatus === "inactive") {
                 updateData.key_number_id = null
             }
@@ -959,7 +975,7 @@ export function VehicleForm({
         const unlinkDelete = isObj ? (optsOrCascade.unlinkDelete || optsOrCascade.mode === "unlink_delete") : false
         const deleteMode = isObj ? optsOrCascade.mode : (forceCascade ? "cascade" : "deactivate")
 
-        const params: Record<string, any> = {}
+        const params: Record<string, unknown> = {}
         if (forceCascade) params.force_cascade = true
         if (unlinkDelete) params.unlink_delete = true
         if (deleteMode) params.delete_mode = deleteMode
@@ -1034,7 +1050,7 @@ export function VehicleForm({
 
         try {
             await uploadVehicleImage(vehicle.internal_id, file)
-        } catch { }
+        } catch { /* not critical */ }
     }, [isEditing, uploadVehicleImage, vehicle?.internal_id])
 
     const onSubmit = async (data: VehicleCreateInput | VehicleUpdateInput) => {
@@ -1352,13 +1368,13 @@ export function VehicleForm({
                                 options={toOptions(filteredMakes)}
                                 value={watch("make_id") ?? null}
                                 onChange={(val) => {
-                                    setValue("make_id", val ? val : (undefined as any))
-                                    setValue("model_id", undefined as any)
+                                    setFieldValue("make_id", val ? val : undefined)
+                                    setFieldValue("model_id", undefined)
                                     if (isEditing && onAutoSave) {
                                         onAutoSave({ make_id: val ? val : undefined, model_id: undefined })
                                     }
                                 }}
-                                placeholder={Boolean(watchedVehicleTypeId) ? t("vehicleForm.selectMake", "Select make") : t("vehicleForm.selectTypeFirst", "Select vehicle type first...")}
+                                placeholder={watchedVehicleTypeId ? t("vehicleForm.selectMake", "Select make") : t("vehicleForm.selectTypeFirst", "Select vehicle type first...")}
                                 createLabel={t("vehicleForm.make", "Make")}
                                 disabled={!watchedVehicleTypeId}
                                 activeVehicleClass={targetClass}
@@ -1383,8 +1399,8 @@ export function VehicleForm({
                                 choiceType="body_type"
                                 options={toOptions(filteredBodyTypes)}
                                 value={watch("body_type_id") ?? null}
-                                onChange={(val) => handleDropdownChange("body_type_id", val ? val : (undefined as any))}
-                                placeholder={Boolean(watchedVehicleTypeId) ? t("vehicleForm.selectBodyType", "Select body type") : t("vehicleForm.selectTypeFirst", "Select vehicle type first...")}
+                                onChange={(val) => handleDropdownChange("body_type_id", val ? val : undefined)}
+                                placeholder={watchedVehicleTypeId ? t("vehicleForm.selectBodyType", "Select body type") : t("vehicleForm.selectTypeFirst", "Select vehicle type first...")}
                                 createLabel={t("vehicleForm.bodyType", "Body Type")}
                                 disabled={!watchedVehicleTypeId}
                                 activeVehicleClass={targetClass}
@@ -1510,7 +1526,7 @@ export function VehicleForm({
                                 type="date"
                                 value={watch("first_registration_date") ?? ""}
                                 onChange={(e) => handleDateChange("first_registration_date", e.target.value)}
-                                onClick={(e) => { try { e.currentTarget.showPicker() } catch (err) { } }}
+                                onClick={(e) => { try { e.currentTarget.showPicker() } catch { /* showPicker is not supported in every browser */ } }}
                             />
                         </FieldWrapper>
 
@@ -1678,7 +1694,7 @@ export function VehicleForm({
                                     value={watch("buy_date") ?? ""}
                                     onChange={(e) => handleDateChange("buy_date", e.target.value)}
                                     onBlur={() => handleBlurNeeded("buy_date")}
-                                    onClick={(e) => { try { e.currentTarget.showPicker() } catch (err) { } }}
+                                    onClick={(e) => { try { e.currentTarget.showPicker() } catch { /* showPicker is not supported in every browser */ } }}
                                 />
                             </FieldWrapper>
 
@@ -1687,7 +1703,7 @@ export function VehicleForm({
                                     type="date"
                                     value={watch("buy_delivery_collection_date") ?? ""}
                                     onChange={(e) => handleDateChange("buy_delivery_collection_date", e.target.value)}
-                                    onClick={(e) => { try { e.currentTarget.showPicker() } catch (err) { } }}
+                                    onClick={(e) => { try { e.currentTarget.showPicker() } catch { /* showPicker is not supported in every browser */ } }}
                                 />
                             </FieldWrapper>
 
@@ -1820,7 +1836,7 @@ export function VehicleForm({
                                         value={watch("sale_date") ?? ""}
                                         onChange={(e) => handleDateChange("sale_date", e.target.value)}
                                     onBlur={() => handleBlurNeeded("sale_date")}
-                                        onClick={(e) => { try { e.currentTarget.showPicker() } catch (err) { } }}
+                                        onClick={(e) => { try { e.currentTarget.showPicker() } catch { /* showPicker is not supported in every browser */ } }}
                                     />
                                 </FieldWrapper>
 
@@ -1829,7 +1845,7 @@ export function VehicleForm({
                                         type="date"
                                         value={watch("sale_delivery_collection_date") ?? ""}
                                         onChange={(e) => handleDateChange("sale_delivery_collection_date", e.target.value)}
-                                        onClick={(e) => { try { e.currentTarget.showPicker() } catch (err) { } }}
+                                        onClick={(e) => { try { e.currentTarget.showPicker() } catch { /* showPicker is not supported in every browser */ } }}
                                     />
                                 </FieldWrapper>
 
@@ -1845,7 +1861,7 @@ export function VehicleForm({
                                     />
                                 </FieldWrapper>
 
-                                <FieldWrapper label={t("vehicleForm.buyer", "Buyer")} required error={(errors as any).buyer_id?.message}>
+                                <FieldWrapper label={t("vehicleForm.buyer", "Buyer")} required error={(errors as FieldErrors<VehicleUpdateInput>).buyer_id?.message}>
                                     <DynamicSelect
                                         choiceType="legal_entity"
                                         options={choices?.legal_entities?.map((e) => ({ id: e.id, name: `#${e.internal_id} - ${e.name}` })) ?? []}

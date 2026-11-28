@@ -63,6 +63,7 @@ export function LegalEntitiesPage() {
     })
 
     useEffect(() => {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- follow the filter in the address (sidebar links)
         setFilters(prev => ({
             ...prev,
             type: typeFromUrl || undefined,

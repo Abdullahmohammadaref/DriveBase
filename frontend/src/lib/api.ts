@@ -160,4 +160,28 @@ api.interceptors.response.use(
     }
 )
 
+/**
+ * The message to show for a failed request (27 Nov 2026): the server's "detail" or "message" text,
+ * otherwise the error's own message, otherwise the fallback.
+ */
+export function apiErrorMessage(error: unknown, fallback: string): string {
+    const failed = error as {
+        response?: { data?: { detail?: unknown; message?: unknown } | string }
+        message?: string
+    } | null
+    const data = failed?.response?.data
+    if (typeof data === "string" && data) return data
+    if (data && typeof data === "object") {
+        if (typeof data.detail === "string" && data.detail) return data.detail
+        if (typeof data.message === "string" && data.message) return data.message
+    }
+    return failed?.message || fallback
+}
+
+/** The server's "detail" text for a failed request, or the fallback (27 Nov 2026). */
+export function apiErrorDetail(error: unknown, fallback: string): string {
+    const detail = (error as { response?: { data?: { detail?: unknown } } } | null)?.response?.data?.detail
+    return typeof detail === "string" && detail ? detail : fallback
+}
+
 export default api

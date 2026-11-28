@@ -105,7 +105,7 @@ export function PdfPreviewModal({
           try {
             const text = await axiosErr.response.data.text()
             if (text) msg = text
-          } catch {}
+          } catch { /* already released */ }
         } else if (err instanceof Error) {
           msg = err.message
         }
@@ -144,11 +144,12 @@ export function PdfPreviewModal({
       Object.values(blobs).forEach((url) => {
         try {
           URL.revokeObjectURL(url)
-        } catch {}
+        } catch { /* already released */ }
       })
       setBlobs({})
       setError(null)
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the window closes; listing blobs would loop, because it empties blobs
   }, [open])
 
   // Helper to ensure a document blob is loaded into memory
@@ -270,6 +271,7 @@ export function PdfPreviewModal({
     } finally {
       setIsPrintingAll(false)
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- an older copy of getDocumentArrayBuffer only means a PDF is fetched again
   }, [documents, isPrintingAll, handlePrintSingle])
 
   // Save All: Packages all document PDFs into a single clean .zip file and prompts with native Save As dialog
@@ -279,11 +281,11 @@ export function PdfPreviewModal({
     try {
       setIsZippingAll(true)
       const zip = new JSZip()
-      const safeTitle = (title || "Fahrzeug").replace(/[^a-zA-Z0-9_\-]/g, "_")
+      const safeTitle = (title || "Fahrzeug").replace(/[^a-zA-Z0-9_-]/g, "_")
 
       for (let i = 0; i < documents.length; i++) {
         const buffer = await getDocumentArrayBuffer(i)
-        const safeDocLabel = documents[i].label.replace(/[^a-zA-Z0-9_\-]/g, "_")
+        const safeDocLabel = documents[i].label.replace(/[^a-zA-Z0-9_-]/g, "_")
         const fileName = `${String(i + 1).padStart(2, "0")}_${safeDocLabel}.pdf`
         zip.file(fileName, buffer)
       }
@@ -296,6 +298,7 @@ export function PdfPreviewModal({
     } finally {
       setIsZippingAll(false)
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- an older copy of getDocumentArrayBuffer only means a PDF is fetched again
   }, [documents, isZippingAll, title])
 
   const handleRetry = () => {

@@ -69,6 +69,7 @@ export default function StarMoneySyncSettingsCard() {
     } else if (!selectedUnmappedMethod) {
       setSelectedUnmappedMethod(paymentMethods[0].value)
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only when another file comes up; re-running on every pick would undo the user's choice
   }, [currentUnmapped?.file.name, paymentMethods])
 
   const handleLinkFromSettings = async (unmapped: UnmappedExport) => {
@@ -125,10 +126,10 @@ export default function StarMoneySyncSettingsCard() {
         })
         setTimeout(() => setFeedback(null), 3000)
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       setFeedback({
         type: "error",
-        message: err?.message || "Failed to select folder",
+        message: (err instanceof Error && err.message) || "Failed to select folder",
       })
     }
   }

@@ -6,6 +6,7 @@ This module provides REST API endpoints for:
 - Listing all activity logs with pagination and filtering
 """
 
+import logging
 from ninja import Router
 from ninja.security import django_auth
 from typing import Optional
@@ -16,6 +17,7 @@ from .permissions import visible_activity_logs
 
 # Create router with session authentication
 router = Router(auth=django_auth, tags=["Activity Logs"])
+logger = logging.getLogger(__name__)
 
 
 def get_user_business(request) -> Business:
@@ -56,15 +58,9 @@ def get_recent_activity_logs(request):
     """
     business = get_user_business(request)
     
-    print(f"[ActivityLog-API] Fetching recent logs for business: {business}")
-    
     logs = visible_activity_logs(ActivityLog.objects.filter(business=business), request.user).select_related('user').order_by('-timestamp')[:5]
     
-    total_count = visible_activity_logs(ActivityLog.objects.filter(business=business), request.user).count()
-    print(f"[ActivityLog-API] Total logs in database for this business: {total_count}")
-    
     result_logs = list(logs)
-    print(f"[ActivityLog-API] Returning {len(result_logs)} logs")
     
     return {
         "logs": [
@@ -102,8 +98,6 @@ def list_activity_logs(
     """
     business = get_user_business(request)
     
-    print(f"[ActivityLog-API] Listing logs for business: {business}")
-    
     qs = visible_activity_logs(ActivityLog.objects.filter(business=business), request.user).select_related('user')
     
     # Apply filters
@@ -133,8 +127,6 @@ def list_activity_logs(
     pages = (total + per_page - 1) // per_page if total > 0 else 1
     offset = (page - 1) * per_page
     logs = qs[offset:offset + per_page]
-    
-    print(f"[ActivityLog-API] Found {total} total logs, returning page {page}")
     
     return {
         "items": [

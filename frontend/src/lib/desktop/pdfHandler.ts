@@ -59,7 +59,7 @@ export async function handleMultiPdfOpen(pdfs: PdfEntry[]): Promise<void> {
 
         const link = document.createElement("a")
         link.href = blobUrl
-        link.download = `${pdf.label.replace(/[^a-zA-Z0-9_\-]/g, "_")}.pdf`
+        link.download = `${pdf.label.replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`
         link.style.display = "none"
         document.body.appendChild(link)
         link.click()

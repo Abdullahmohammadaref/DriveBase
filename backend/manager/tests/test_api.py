@@ -29,7 +29,7 @@ from manager.models import (
     Category, Subcategory, PaymentMethod, TaxPercentage,
     ActivityLog, Country, City
 )
-from .test_setup import BaseTestCase
+from .test_setup import BaseTestCase, needs_private_pdfs
 
 User = get_user_model()
 
@@ -1168,6 +1168,7 @@ class VehicleExpenseEarningApiTests(BaseTestCase):
 # Vehicle PDF Generation & Model Display Regression Tests
 # =============================================================================
 
+@needs_private_pdfs
 class VehiclePdfGenerationTests(BaseTestCase):
     """
     Test all vehicle PDF generation endpoints to ensure vehicle make and model

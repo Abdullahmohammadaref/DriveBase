@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useAuth } from "@/lib/auth"
-import api from "@/lib/api"
+import api, { apiErrorMessage } from "@/lib/api"
 import { transactionKeys } from "@/hooks/useTransactions"
 import {
   isTauri,
@@ -94,7 +94,8 @@ export function useStarMoneySync() {
     }
     try {
       const jsonStr = await loadStarMoneySyncConfig()
-      let parsed: any = null
+      // The stored file: { watch_dir, mappings, auto_import } (current) or an array of mappings (old)
+      let parsed: { watch_dir?: string; mappings?: unknown; auto_import?: unknown } | Partial<StarMoneyBankMapping>[] | null = null
       try {
         parsed = JSON.parse(jsonStr || "{}")
       } catch {
@@ -108,13 +109,13 @@ export function useStarMoneySync() {
       // Handle both new { watch_dir, mappings, auto_import } and legacy array format
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         activeDir = parsed.watch_dir || DEFAULT_STARMONEY_WATCH_DIR
-        activeMappings = Array.isArray(parsed.mappings) ? parsed.mappings : []
+        activeMappings = Array.isArray(parsed.mappings) ? (parsed.mappings as StarMoneyBankMapping[]) : []
         if (parsed.auto_import !== undefined) {
           activeAutoImport = Boolean(parsed.auto_import)
         }
       } else if (Array.isArray(parsed) && parsed.length > 0) {
         // Migration from legacy array
-        activeMappings = parsed.map((m: any) => ({
+        activeMappings = parsed.map((m) => ({
           id: m.id || crypto.randomUUID(),
           payment_method_id: m.payment_method_id || 1,
           payment_method_name: m.payment_method_name || "Bank",
@@ -159,26 +160,6 @@ export function useStarMoneySync() {
     }
   }, [])
 
-  // 2. Save entire config
-  const saveConfig = useCallback(
-    async (newConfig: StarMoneySyncConfig) => {
-      if (!isTauri()) return
-      setWatchDir(newConfig.watch_dir)
-      setMappings(newConfig.mappings)
-      if (newConfig.auto_import !== undefined) {
-        setAutoImport(newConfig.auto_import)
-        autoImportRef.current = newConfig.auto_import
-      }
-      try {
-        await saveStarMoneySyncConfig(JSON.stringify(newConfig, null, 2))
-        // Re-scan with new configuration
-        void scanDirectory(newConfig.watch_dir, newConfig.mappings)
-      } catch (err) {
-        console.error("[StarMoneySync] Failed to save config:", err)
-      }
-    },
-    []
-  )
 
   // 3. Scan directory and match files with mappings
   const scanDirectory = useCallback(
@@ -275,6 +256,27 @@ export function useStarMoneySync() {
       }
     },
     [user]
+  )
+
+  // 2. Save entire config
+  const saveConfig = useCallback(
+    async (newConfig: StarMoneySyncConfig) => {
+      if (!isTauri()) return
+      setWatchDir(newConfig.watch_dir)
+      setMappings(newConfig.mappings)
+      if (newConfig.auto_import !== undefined) {
+        setAutoImport(newConfig.auto_import)
+        autoImportRef.current = newConfig.auto_import
+      }
+      try {
+        await saveStarMoneySyncConfig(JSON.stringify(newConfig, null, 2))
+        // Re-scan with new configuration
+        void scanDirectory(newConfig.watch_dir, newConfig.mappings)
+      } catch (err) {
+        console.error("[StarMoneySync] Failed to save config:", err)
+      }
+    },
+    [scanDirectory]
   )
 
   // Initial load
@@ -389,7 +391,7 @@ export function useStarMoneySync() {
           updated: resData.updated_count ?? 0,
           duplicates: resData.error_count ?? 0,
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error(`[StarMoneySync] Sync error for ${mapping.payment_method_name}:`, err)
         return {
           mappingId: mapping.id,
@@ -397,11 +399,7 @@ export function useStarMoneySync() {
           filePath: file.path,
           fileName: file.name,
           success: false,
-          error:
-            err?.response?.data?.detail ||
-            err?.response?.data?.message ||
-            err?.message ||
-            "Sync failed",
+          error: apiErrorMessage(err, "Sync failed"),
         }
       }
     },

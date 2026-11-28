@@ -48,7 +48,8 @@ export function EmployeeLoginPage() {
             } else {
                 setError(response.data.message || "Login failed")
             }
-        } catch (err: any) {
+        } catch (caught: unknown) {
+            const err = caught as { message?: string; response?: { status?: number; data?: { detail?: unknown; message?: unknown } } }
             const rawDetail = err.response?.data?.detail || err.response?.data?.message
             let detail: string
             if (err.response?.status === 429) {
@@ -56,7 +57,7 @@ export function EmployeeLoginPage() {
             } else if (typeof rawDetail === "string") {
                 detail = rawDetail
             } else if (Array.isArray(rawDetail)) {
-                detail = rawDetail.map((d: any) => (typeof d === "string" ? d : d.msg || JSON.stringify(d))).join(", ")
+                detail = rawDetail.map((d) => (typeof d === "string" ? d : (d as { msg?: string }).msg || JSON.stringify(d))).join(", ")
             } else if (rawDetail && typeof rawDetail === "object") {
                 detail = JSON.stringify(rawDetail)
             } else if (err.message === "Network Error") {

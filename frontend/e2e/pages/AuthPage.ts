@@ -1,5 +1,5 @@
 import { Page, Locator, expect } from '@playwright/test';
-import { getLatestAuthRequest, getAuthRequest, forceExpireAuthRequest, BACKEND_URL } from '../fixtures/test-helpers';
+import { getLatestAuthRequest, BACKEND_URL } from '../fixtures/test-helpers';
 
 export class AuthPage {
     readonly page: Page;

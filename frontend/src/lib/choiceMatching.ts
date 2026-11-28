@@ -2,7 +2,6 @@ export interface StandardOptionItem {
     id?: string | number
     name: string
     vehicle_classes?: string[]
-    [key: string]: any
 }
 
 /**

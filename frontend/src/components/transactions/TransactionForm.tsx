@@ -193,6 +193,7 @@ export function TransactionForm({
             return found?.id ?? null
         }
         return null
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- set up once per transaction, not on every refresh of the same one (would overwrite typing)
     }, [initialData?.payment_method_id, initialData?.method, allPaymentMethods])
 
     // Active method ID is either user selection or resolved initial data
@@ -263,6 +264,7 @@ export function TransactionForm({
                 })
             }
         }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- set up once per transaction, not on every refresh of the same one (would overwrite typing)
     }, [mode, initialData?.internal_id])
 
     // Pre-populate vehicle in create mode if initialVehicleId is provided (e.g. from vehicle details page)
@@ -295,6 +297,7 @@ export function TransactionForm({
                 setCurrencyId(matchedCurrency ? matchedCurrency.id : null)
             }
         }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- set up once per transaction, not on every refresh of the same one (would overwrite typing)
     }, [mode, initialData?.internal_id, choices, categoryOptions, initialMethodId, currencyOptions])
 
     // Initialize tax - runs after vehicleChoices loads
@@ -327,6 +330,7 @@ export function TransactionForm({
                 }
             }
         }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- set up once per transaction, not on every refresh of the same one (would overwrite typing)
     }, [mode, initialData?.internal_id, vehicleChoices, taxId])
 
     // Initialize subcategoryId for edit mode (after subcategories are loaded for the selected category)
@@ -341,6 +345,7 @@ export function TransactionForm({
                 }
             }
         }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- set up once per transaction, not on every refresh of the same one (would overwrite typing)
     }, [mode, initialData?.internal_id, subcategoriesData, categoryId])
 
 
@@ -466,7 +471,7 @@ export function TransactionForm({
 
         setValidationErrors(errors)
         return Object.keys(errors).length === 0
-    }, [categoryId, subcategoryId, currencyId, methodId, taxId, formData.from_or_to, formData.date, formData.amount])
+    }, [categoryId, subcategoryId, currencyId, methodId, activeMethodId, taxId, formData.from_or_to, formData.date, formData.amount])
 
     // Clear specific validation error when field is filled
     const clearError = useCallback((field: string) => {
@@ -885,7 +890,7 @@ export function TransactionForm({
                                                     // Trigger immediate auto-save for date (not debounced)
                                                     handleAutoSave({ date: dateValue })
                                                 }}
-                                                onClick={(e) => { try { e.currentTarget.showPicker(); } catch (err) { } }}
+                                                onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* showPicker is not supported in every browser */ } }}
                                                 className="pl-10"
                                             />
                                         </div>

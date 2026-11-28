@@ -120,6 +120,19 @@ DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': BASE_DIR / 'db.sqlite3',
+        # 27 Nov 2026 (full app check B9):
+        # - timeout: a save waits up to 20 s for another save (e.g. a long bank import) instead of failing
+        #   at once with "database is locked";
+        # - IMMEDIATE: a transaction takes the write lock when it starts, so reading the highest number and
+        #   writing the new row cannot be split by another save (see models.save_with_next_number);
+        # - WAL: readers no longer block the writer and the writer no longer blocks readers. The database then
+        #   also has db.sqlite3-wal and db.sqlite3-shm files next to it; backups use SQLite's own backup, which
+        #   includes them.
+        'OPTIONS': {
+            'timeout': 20,
+            'transaction_mode': 'IMMEDIATE',
+            'init_command': 'PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;',
+        },
     }
 }
 
@@ -313,5 +326,9 @@ CORS_ALLOW_HEADERS = list(default_headers) + [
 # Default for production is https://services.mobile.de.
 MOBILE_DE_SIMULATOR = os.getenv('MOBILE_DE_SIMULATOR', 'True').lower() in ('true', '1', 'yes')
 MOBILE_DE_USE_SANDBOX = os.getenv('MOBILE_DE_USE_SANDBOX', 'False').lower() in ('true', '1', 'yes')
+
+# Key(s) for secrets stored in the database, e.g. the mobile.de password (manager/secret_box.py, 27 Nov 2026).
+# Empty = a key made from SECRET_KEY is used.
+FIELD_ENCRYPTION_KEY = os.getenv('FIELD_ENCRYPTION_KEY', '')
 
 

@@ -410,7 +410,7 @@ def update_mobile_de_settings(request: HttpRequest, payload: MobileDeSettingsIn)
     if payload.api_username is not None:
         settings_obj.api_username = payload.api_username.strip() if payload.api_username else None
     if payload.api_password is not None and payload.api_password.strip():
-        settings_obj.api_password = payload.api_password.strip()
+        settings_obj.api_password_plain = payload.api_password.strip()  # stored encrypted
     
     settings_obj.save()
     

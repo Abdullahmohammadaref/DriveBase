@@ -237,7 +237,7 @@ export interface Choice {
     is_active?: boolean
 }
 
-export interface KeyNumber extends Choice {}
+export type KeyNumber = Choice
 
 export interface TaxPercentage extends Choice {
     percentage: number

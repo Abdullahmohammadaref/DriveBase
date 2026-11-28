@@ -2,10 +2,7 @@ import { test, expect } from '@playwright/test';
 import { AuthPage } from './pages/AuthPage';
 import {
     getLatestAuthRequest,
-    getAuthRequest,
-    forceExpireAuthRequest,
     BACKEND_URL,
-    FRONTEND_URL
 } from './fixtures/test-helpers';
 import * as fs from 'fs';
 import * as path from 'path';

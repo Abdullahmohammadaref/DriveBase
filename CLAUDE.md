@@ -45,7 +45,7 @@ Before calling work done: backend changes pass the backend tests; frontend chang
 
 ## Where things are
 
-- `backend/manager/` is the only Django app. `models.py` is the **source of truth** for data. Routers (`*_api.py`) are mounted in `backend/drivebase/urls.py`. `views.py` is legacy; add no new view logic there.
+- `backend/manager/` is the only Django app. `models.py` is the **source of truth** for data. Routers (`*_api.py`) are mounted in `backend/drivebase/urls.py`. The old Django template pages (`views.py`, `manager/urls.py`) were removed on 27 Nov 2026; everything goes through the Ninja routers.
 - `frontend/src/`: `App.tsx` (routes, `/:business_slug/:locale/...`), `pages/`, `components/`, `hooks/`, `lib/`, `types/`.
 
 Read what the task needs (this replaces "read everything first" in the other agent files; these documents are large):

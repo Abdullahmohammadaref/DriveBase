@@ -6,6 +6,8 @@ Updated 26 November 2026. **Done on this PC, not committed or live yet:** the wh
 
 **27 Nov, full app check:** 12 items from `.agents/artifacts/full-audit/REPORT.md` (A2–A6, B1–B6, B8) are fixed on the branch `security-fixes` (made from `e-invoices`, not merged, not pushed). B7 (logo upload) is left as it is on purpose (your call). Also added: a third employee switch "Accounting & e-invoices" so the manager can allow those for chosen employees (migration 0087). A1 (how a sale is taxed) is still open: you are thinking about it. What you have to do on the server is in section 5.
 
+**28 Nov, branch `hardening`** (from `document-templates`, not committed): saves at the same moment can no longer get the same number, plus SQLite timeout and WAL; tests (and the frontend lint) run on GitHub before every deploy; the mobile.de password is stored encrypted; strict PDF/A-3 for e-invoices ("Your yes needed" 9, approved); clean-up of the old Django pages and debug lines; frontend lint 325 → 0 problems.
+
 Three lists:
 1. **Fix now**: you just say "go".
 2. **Decisions**: most are agreed; five need one word from you.
@@ -132,7 +134,7 @@ Notes:
 | 10 | Filters that miss old rows | Example: the live copy has two euro spellings, "Euro (€)" (2 rows) and "Euro (EUR)" (59 rows); filtering by one hides the other. Make the filters match by the choice itself, then merge old spellings in the database once, after a backup | Filters **built** (26 Nov); merge waits for your OK |
 
 ## Your yes needed (updated 27 Nov with your answers)
-Approved items are built on the branch `approved-items`, so they are **approved but not locked in** until that branch is merged. Items 1, 5, 6 and 9 still wait for you.
+Approved items are built on the branch `approved-items`, so they are **approved but not locked in** until that branch is merged. Items 1, 5 and 6 still wait for you (9 approved 28 Nov).
 
 | # | What | Status (27 Nov) | Check |
 |---|---|---|---|
@@ -143,7 +145,7 @@ Approved items are built on the branch `approved-items`, so they are **approved 
 | 5 | Bank files without the bank ID column | **Still needs your yes** (not answered 27 Nov). Two identical payments on one day: keep both, or keep one (today). StarMoney files always have the ID | D4, D5 fail |
 | 6 | Swap the two outside-EU invoice texts | **Still needs your yes; not touched.** You think I misread the Miro notes (27 Nov). Nothing changed | – |
 | 7 | Transaction PDFs (private file) | **Approved 27 Nov, done** in the private file `transaction_pdfs.py` (goes live through your private repo). The PDF button for one transaction already existed; its "Netto-Betrag" and "Steuerbetrag" lines were missing because of a wrong rounding name in the code, now they show. The export PDF numbers rows with the transaction number (#1, #2 …) instead of the database id | E4, E5 pass |
-| 9 | Strict PDF/A-3 for e-invoices (added 27 Nov) | **Still needs your yes; you will look at it later.** The e-invoice PDF is not fully strict PDF/A-3 because its fonts are not built into the file. The data inside (what counts legally) passes the official check. Making the PDF strict means building a font into the private invoice file, which changes how the invoice looks slightly, so it needs your OK first. Say yes or no | – |
+| 9 | Strict PDF/A-3 for e-invoices (added 27 Nov) | **Approved 28 Nov, built on the branch `hardening`.** Fonts built in (Liberation Sans, same letter widths as Helvetica; text moves at most 0.035 mm) and an sRGB colour profile. A full veraPDF check was not run. Earlier note: The e-invoice PDF is not fully strict PDF/A-3 because its fonts are not built into the file. The data inside (what counts legally) passes the official check. Making the PDF strict means building a font into the private invoice file, which changes how the invoice looks slightly, so it needs your OK first. Say yes or no | – |
 | 8 | Merge old spellings in the database (e.g. "Euro (€)" into "Euro (EUR)") | **Not approved; left alone.** Checked 27 Nov: it is a data thing, not a code bug. The live data has two currency choices both called "Euro", one with the code "€" and one with "EUR"; the 2 rows with "Euro (€)" were typed with the first one. The code writes the choice's own name and totals already count both as euro. To stop new ones without code: turn off the "Euro (€)" currency in Stammdaten | – |
 
 Delivery date: you decided on 27 Nov to keep the old way (item 4); asking the manager is optional now.
@@ -193,6 +195,7 @@ Delivery date: you decided on 27 Nov to keep the old way (item 4); asking the ma
    - Check that `.env.production` does not list `localhost` in `CSRF_TRUSTED_ORIGINS` or `CORS_ALLOWED_ORIGINS`.
    - Copy the changed `vehicle_pdfs.py` (German date on the documents) to the private repo.
    - Tell the manager: in Business settings → Users each employee now has three boxes: Transactions, People & companies, Accounting & e-invoices. People & companies used to have no box and was never checked; now it is, so existing employees lose that list until he ticks the box.
+   - After the `hardening` branch goes live: add `FIELD_ENCRYPTION_KEY=` with a new key to `.env.production` (how to make one is in `backend/.env.production.template`). Until then a key made from SECRET_KEY is used; keep both safe.
    - Check whether the Backblaze upload still runs (I could not reach the server over SSH from this PC). The deploy keeps any existing backup line in the crontab as it is.
 
 ---

@@ -56,6 +56,7 @@ export function VehiclesPage() {
     // Update filters when URL changes (sidebar navigation)
     useEffect(() => {
         const statusFromUrl = searchParams.get("status")
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- follow the filter in the address (sidebar links)
         setFilters(prev => ({
             ...prev,
             status: statusFromUrl || undefined,

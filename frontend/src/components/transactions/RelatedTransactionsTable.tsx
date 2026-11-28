@@ -14,6 +14,11 @@ interface RelatedTransactionsTableProps {
     hideNavigationLink?: boolean
 }
 
+/** A sortable value: numbers stay numbers, anything else is compared as text. */
+function sortValue(value: unknown): string | number {
+    return typeof value === "number" ? value : String(value ?? "")
+}
+
 export function RelatedTransactionsTable({
     vehicleId,
     vehicleName,
@@ -60,8 +65,8 @@ export function RelatedTransactionsTable({
         if (!sortConfig.field) return list
 
         return list.sort((a, b) => {
-            let valA: any
-            let valB: any
+            let valA: string | number
+            let valB: string | number
 
             switch (sortConfig.field) {
                 case "internal_id":
@@ -89,8 +94,8 @@ export function RelatedTransactionsTable({
                     valB = (b.status_display || b.status || "").toLowerCase()
                     break
                 default:
-                    valA = (a as any)[sortConfig.field] ?? ""
-                    valB = (b as any)[sortConfig.field] ?? ""
+                    valA = sortValue((a as unknown as Record<string, unknown>)[sortConfig.field])
+                    valB = sortValue((b as unknown as Record<string, unknown>)[sortConfig.field])
             }
 
             if (valA < valB) return sortConfig.order === "asc" ? -1 : 1

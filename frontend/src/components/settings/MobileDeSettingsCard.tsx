@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react"
 import { useTranslation } from "react-i18next"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { Eye, EyeOff, CheckCircle2, RefreshCw, ShieldCheck, AlertCircle } from "lucide-react"
-import api from "@/lib/api"
+import api, { apiErrorDetail } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -37,6 +37,7 @@ export default function MobileDeSettingsCard() {
 
     useEffect(() => {
         if (settings) {
+            // eslint-disable-next-line react-hooks/set-state-in-effect -- fill the form when the saved settings load
             setSellerId(settings.seller_id || "")
             setApiUsername(settings.api_username || "")
         }
@@ -57,8 +58,8 @@ export default function MobileDeSettingsCard() {
             })
             setTimeout(() => setFeedback(null), 4000)
         },
-        onError: (err: any) => {
-            const msg = err.response?.data?.detail || t("businessSettings.mobileDeSaveError", "Failed to save mobile.de credentials.")
+        onError: (err: unknown) => {
+            const msg = apiErrorDetail(err, t("businessSettings.mobileDeSaveError", "Failed to save mobile.de credentials."))
             setFeedback({ type: "error", message: msg })
         },
     })
@@ -83,8 +84,8 @@ export default function MobileDeSettingsCard() {
                 })
             }
         },
-        onError: (err: any) => {
-            const msg = err.response?.data?.detail || t("businessSettings.mobileDeConnectionFailed", "Connection test failed.")
+        onError: (err: unknown) => {
+            const msg = apiErrorDetail(err, t("businessSettings.mobileDeConnectionFailed", "Connection test failed."))
             setFeedback({ type: "error", message: msg })
         },
     })

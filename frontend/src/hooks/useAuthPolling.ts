@@ -10,7 +10,7 @@ interface PollResult {
     status: "pending" | "approved" | "rejected" | "expired" | "waiting_for_new_email" | "waiting_for_backup_email" | "waiting_for_admin"
     message: string
     action_type?: AuthActionType
-    payload?: Record<string, any>
+    payload?: Record<string, unknown>
     reset_token?: string  // For password reset - use this to set new password
 }
 
@@ -173,9 +173,10 @@ export function useAuthPolling(options: UseAuthPollingOptions = {}): UseAuthPoll
 
                 setMessage(data.message || "Waiting for approval...")
             }
-        } catch (err: any) {
+        } catch (caught: unknown) {
+            const err = caught as { response?: { status?: number; data?: PollResult & { detail?: string } } }
             // 202 Accepted = Still pending or intermediate state, continue polling
-            if (err.response?.status === 202) {
+            if (err.response?.status === 202 && err.response.data) {
                 const data = err.response.data
 
                 // Check for intermediate waiting_for_new_email state
@@ -209,7 +210,7 @@ export function useAuthPolling(options: UseAuthPollingOptions = {}): UseAuthPoll
             }
 
             // 410 Gone = Expired or rejected
-            if (err.response?.status === 410) {
+            if (err.response?.status === 410 && err.response.data) {
                 stopPolling()
                 setStatus("expired")
                 setMessage(err.response.data.detail || "Request expired or rejected")
@@ -231,6 +232,7 @@ export function useAuthPolling(options: UseAuthPollingOptions = {}): UseAuthPoll
         } finally {
             isRequestingRef.current = false
         }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the pages pass these callbacks inline; listing them would restart polling on every render
     }, [maxPolls, onApproved, onError, onExpired, stopPolling])
 
     const startPolling = useCallback((requestId: string) => {
@@ -249,7 +251,7 @@ export function useAuthPolling(options: UseAuthPollingOptions = {}): UseAuthPoll
         // Start polling immediately, then every pollInterval
         poll()
         intervalRef.current = setInterval(poll, pollInterval)
-    }, [poll, pollInterval, stopPolling])
+    }, [poll, pollInterval, stopPolling, queryClient])
 
     // Handle browser focus events to resume polling when user switches back
     useEffect(() => {

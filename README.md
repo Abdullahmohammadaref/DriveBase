@@ -170,7 +170,6 @@ drivebase/
 │   │   ├── settings_api.py  # Business settings API
 │   │   ├── schemas.py       # Pydantic schemas
 │   │   ├── pdf_generators/  # PDF generators (private, gitignored)
-│   │   ├── views.py         # Legacy views
 │   │   └── tests/           # Test suite (API, models, security)
 │   ├── locale/              # Backend translations (.po/.mo)
 │   ├── static/              # Global static assets (fonts, etc.)

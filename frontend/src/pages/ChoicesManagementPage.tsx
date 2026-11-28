@@ -3,7 +3,7 @@ import { useNavigate, useParams } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useTranslation } from "react-i18next"
 import { ChevronDown, ChevronRight, ChevronUp, Loader2, Lock, Plus, Search, Trash2, X, Car, FileText, Globe, CreditCard, Key, Pencil } from "lucide-react"
-import api from "@/lib/api"
+import api, { apiErrorMessage } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { SortMenuButton } from "@/components/ui/SortMenuButton"
@@ -27,6 +27,9 @@ interface ChoiceItem {
     applies_to_sale?: boolean
     applies_to_transactions?: boolean
     usage_count?: number
+    is_active?: boolean
+    vehicle_name?: string | null
+    vehicle_id?: number | null
 }
 
 interface ChoiceType {
@@ -44,8 +47,11 @@ interface MakeWithModels {
     mapped_to_name?: string | null
     vehicle_classes?: string[]
     usage_count?: number
+    is_active?: boolean
     models_active: ChoiceItem[]
     models_inactive: ChoiceItem[]
+    /** set on screen while filtering */
+    isStandardExpanded?: boolean
 }
 
 interface CategoryWithSubcategories {
@@ -53,6 +59,7 @@ interface CategoryWithSubcategories {
     name: string
     is_protected?: boolean
     usage_count?: number
+    is_active?: boolean
     subs_active: ChoiceItem[]
     subs_inactive: ChoiceItem[]
 }
@@ -62,6 +69,7 @@ interface CountryWithCities {
     name: string
     is_protected?: boolean
     usage_count?: number
+    is_active?: boolean
     cities_active: ChoiceItem[]
     cities_inactive: ChoiceItem[]
 }
@@ -112,14 +120,13 @@ export default function ChoicesManagementPage() {
         return `/${business_slug}/${currentLocale}/${path}`
     }
 
-    const [activeTab, setActiveTab] = useState<string>("vehicle_model")
+    const [activeTab, setActiveTabState] = useState<string>("vehicle_model")
 
     // Safety fallback: If user was on the currency tab, redirect to default "vehicle_model"
-    useEffect(() => {
-        if (activeTab === "currency") {
-            setActiveTab("vehicle_model")
-        }
-    }, [activeTab])
+    // (27 Nov 2026: done when the tab is set instead of in an effect afterwards)
+    const setActiveTab = useCallback((tab: string) => {
+        setActiveTabState(tab === "currency" ? "vehicle_model" : tab)
+    }, [])
     const [expandedMakes, setExpandedMakes] = useState<Set<number>>(new Set())
     const [expandedCategories, setExpandedCategories] = useState<Set<number>>(new Set())
     const [expandedCountries, setExpandedCountries] = useState<Set<number>>(new Set())
@@ -141,7 +148,9 @@ export default function ChoicesManagementPage() {
             const next = { ...prev, [sectionId]: !prev[sectionId] }
             try {
                 localStorage.setItem("drivebase_choices_sidebar_collapsed", JSON.stringify(next))
-            } catch {}
+            } catch {
+                // storage blocked or full: the choice still applies until the page is reloaded
+            }
             return next
         })
     }
@@ -253,10 +262,10 @@ export default function ChoicesManagementPage() {
         staleTime: 1000 * 60 * 30,
     })
 
-    const choiceTypes = data?.choice_types ?? {}
-    const makesWithModels = data?.makes_with_models ?? data?.manufacturers_with_models ?? []
-    const categoriesWithSubcategories = data?.categories_with_subcategories ?? []
-    const countriesWithCities = data?.countries_with_cities ?? []
+    const choiceTypes = useMemo(() => data?.choice_types ?? {}, [data])
+    const makesWithModels = useMemo(() => data?.makes_with_models ?? data?.manufacturers_with_models ?? [], [data])
+    const categoriesWithSubcategories = useMemo(() => data?.categories_with_subcategories ?? [], [data])
+    const countriesWithCities = useMemo(() => data?.countries_with_cities ?? [], [data])
 
     const availableStandardOptions: Array<{ id: string; name: string; vehicle_classes?: string[] }> = useMemo(() => {
         if (modalChoiceType === "make") {
@@ -490,9 +499,9 @@ export default function ChoicesManagementPage() {
             queryClient.invalidateQueries({ queryKey: ["transaction-choices"] })
             closeModal()
         },
-        onError: (error: any) => {
+        onError: (error: unknown) => {
             console.error("Add failed:", error)
-            const message = error.response?.data?.detail || error.response?.data?.message || t("choices.errorAdd", "Failed to add choice.")
+            const message = apiErrorMessage(error, t("choices.errorAdd", "Failed to add choice."))
             setModalError(message)
         },
     })
@@ -508,7 +517,7 @@ export default function ChoicesManagementPage() {
             mobile_de_mapping?: string
             vehicle_classes?: string[]
         }) => {
-            const payload: any = {
+            const payload: Record<string, unknown> = {
                 name: params.name,
                 ...(params.percentage && { percentage: parseFloat(params.percentage) })
             }
@@ -532,9 +541,9 @@ export default function ChoicesManagementPage() {
             queryClient.invalidateQueries({ queryKey: ["transaction-choices"] })
             closeModal()
         },
-        onError: (error: any) => {
+        onError: (error: unknown) => {
             console.error("Update failed:", error)
-            const message = error.response?.data?.detail || error.response?.data?.message || t("choices.updateError", "Failed to update choice.")
+            const message = apiErrorMessage(error, t("choices.updateError", "Failed to update choice."))
             setModalError(message)
         },
     })
@@ -573,7 +582,7 @@ export default function ChoicesManagementPage() {
 
     const normalizedSearch = searchValue.trim().toLowerCase()
 
-    const sortItems = <T extends { name: string; is_active?: boolean; percentage?: number; usage_count?: number }>(items: T[]) =>
+    const sortItems = useCallback(<T extends { name: string; is_active?: boolean; percentage?: number; usage_count?: number }>(items: T[]) =>
         [...(items || [])].sort((a, b) => {
             if (sortBy === "relevance") {
                 const countA = a.usage_count ?? 0
@@ -606,14 +615,14 @@ export default function ChoicesManagementPage() {
             return sortOrder === "asc"
                 ? a.name.localeCompare(b.name)
                 : b.name.localeCompare(a.name)
-        })
+        }), [sortBy, sortOrder, activeTab])
 
-    const filterItems = <T extends { name: string }>(items: T[]) => {
+    const filterItems = useCallback(<T extends { name: string }>(items: T[]) => {
         if (!normalizedSearch) {
             return items || []
         }
         return (items || []).filter((item) => matchesSearch(item.name, normalizedSearch))
-    }
+    }, [normalizedSearch])
 
     const getTabDisplayName = (key: string) => {
         if (key === "vehicle_type") return t("choices.vehicleTypes", "Vehicle Types")
@@ -711,11 +720,11 @@ export default function ChoicesManagementPage() {
         setModalIsActive(isActive)
         setUserOverrodeMapping(false)
         if (choiceType === "payment_method") {
-            setModalAppliesToBuy((item as any).applies_to_buy ?? true)
-            setModalAppliesToSale((item as any).applies_to_sale ?? true)
-            setModalAppliesToTransactions((item as any).applies_to_transactions ?? true)
+            setModalAppliesToBuy(item.applies_to_buy ?? true)
+            setModalAppliesToSale(item.applies_to_sale ?? true)
+            setModalAppliesToTransactions(item.applies_to_transactions ?? true)
         }
-        const rawClasses = (item as any).vehicle_classes
+        const rawClasses = item.vehicle_classes
         if (Array.isArray(rawClasses) && rawClasses.length > 0) {
             if (choiceType === "vehicle_model" && parentMake?.vehicle_classes && parentMake.vehicle_classes.length > 0) {
                 const parentSet = new Set(parentMake.vehicle_classes.map((c) => c.toLowerCase()))
@@ -827,7 +836,7 @@ export default function ChoicesManagementPage() {
     const filteredMakesWithModels = useMemo(() => {
         return sortItems(makesWithModels)
             .filter((makeGroup) => {
-                return matchesClassFilter((makeGroup as any).vehicle_classes, classFilter)
+                return matchesClassFilter(makeGroup.vehicle_classes, classFilter)
             })
             .map((makeGroup) => {
                 const activeModelsBase = sortItems(makeGroup.models_active || [])
@@ -877,9 +886,9 @@ export default function ChoicesManagementPage() {
                     // Parent is visible IF custom OR makeUsage > 0 OR has in-use standard models OR custom models
                     isParentVisible = !makeGroup.is_protected || makeUsage > 0 || hasInUseStandard || hasCustomModels
                 } else if (scopeFilter === "all_active") {
-                    isParentVisible = Boolean((makeGroup as any).is_active !== false)
+                    isParentVisible = Boolean(makeGroup.is_active !== false)
                 } else if (scopeFilter === "inactive") {
-                    isParentVisible = Boolean((makeGroup as any).is_active === false) || inactiveModelsBase.length > 0
+                    isParentVisible = Boolean(makeGroup.is_active === false) || inactiveModelsBase.length > 0
                 } else {
                     isParentVisible = true
                 }
@@ -896,7 +905,7 @@ export default function ChoicesManagementPage() {
                 }
             })
             .filter((makeGroup) => makeGroup.isVisible)
-    }, [makesWithModels, classFilter, scopeFilter, normalizedSearch, sortBy, sortOrder, expandedChildrenParents])
+    }, [makesWithModels, classFilter, scopeFilter, normalizedSearch, expandedChildrenParents, sortItems, filterItems, matchesClassFilter])
 
     const filteredCategoriesWithSubcategories = useMemo(() => {
         return sortItems(categoriesWithSubcategories)
@@ -920,7 +929,7 @@ export default function ChoicesManagementPage() {
                         visibleActiveSubs = activeSubsBase
                     } else {
                         visibleActiveSubs = activeSubsBase.filter(
-                            (s) => !(s as any).is_protected || (s.usage_count && s.usage_count > 0)
+                            (s) => !s.is_protected || (s.usage_count && s.usage_count > 0)
                         )
                     }
                     visibleInactiveSubs = []
@@ -941,17 +950,17 @@ export default function ChoicesManagementPage() {
                 if (normalizedSearch) {
                     isParentVisible = matchesSearch(categoryGroup.name, normalizedSearch) || hasVisibleChildren
                 } else if (scopeFilter === "in_use") {
-                    isParentVisible = !(categoryGroup as any).is_protected || (categoryGroup.usage_count && categoryGroup.usage_count > 0) || hasVisibleChildren
+                    isParentVisible = !categoryGroup.is_protected || (categoryGroup.usage_count && categoryGroup.usage_count > 0) || hasVisibleChildren
                 } else if (scopeFilter === "all_active") {
-                    isParentVisible = Boolean((categoryGroup as any).is_active !== false)
+                    isParentVisible = Boolean(categoryGroup.is_active !== false)
                 } else if (scopeFilter === "inactive") {
-                    isParentVisible = Boolean((categoryGroup as any).is_active === false) || visibleInactiveSubs.length > 0
+                    isParentVisible = Boolean(categoryGroup.is_active === false) || visibleInactiveSubs.length > 0
                 } else {
                     isParentVisible = true
                 }
 
                 const totalActiveSubs = activeSubsBase.length
-                const inUseSubs = activeSubsBase.filter((s) => !(s as any).is_protected || (s.usage_count && s.usage_count > 0)).length
+                const inUseSubs = activeSubsBase.filter((s) => !s.is_protected || (s.usage_count && s.usage_count > 0)).length
                 const hiddenSubsCount = Math.max(0, totalActiveSubs - inUseSubs)
 
                 return {
@@ -965,7 +974,7 @@ export default function ChoicesManagementPage() {
                 }
             })
             .filter((categoryGroup) => categoryGroup.isVisible)
-    }, [categoriesWithSubcategories, scopeFilter, normalizedSearch, sortBy, sortOrder, expandedChildrenParents])
+    }, [categoriesWithSubcategories, scopeFilter, normalizedSearch, expandedChildrenParents, sortItems, filterItems])
 
     const filteredCountriesWithCities = useMemo(() => {
         return sortItems(countriesWithCities)
@@ -989,7 +998,7 @@ export default function ChoicesManagementPage() {
                         visibleActiveCities = activeCitiesBase
                     } else {
                         visibleActiveCities = activeCitiesBase.filter(
-                            (c) => !(c as any).is_protected || (c.usage_count && c.usage_count > 0)
+                            (c) => !c.is_protected || (c.usage_count && c.usage_count > 0)
                         )
                     }
                     visibleInactiveCities = []
@@ -1010,17 +1019,17 @@ export default function ChoicesManagementPage() {
                 if (normalizedSearch) {
                     isParentVisible = matchesSearch(countryGroup.name, normalizedSearch) || hasVisibleChildren
                 } else if (scopeFilter === "in_use") {
-                    isParentVisible = !(countryGroup as any).is_protected || (countryGroup.usage_count && countryGroup.usage_count > 0) || hasVisibleChildren
+                    isParentVisible = !countryGroup.is_protected || (countryGroup.usage_count && countryGroup.usage_count > 0) || hasVisibleChildren
                 } else if (scopeFilter === "all_active") {
-                    isParentVisible = Boolean((countryGroup as any).is_active !== false)
+                    isParentVisible = Boolean(countryGroup.is_active !== false)
                 } else if (scopeFilter === "inactive") {
-                    isParentVisible = Boolean((countryGroup as any).is_active === false) || visibleInactiveCities.length > 0
+                    isParentVisible = Boolean(countryGroup.is_active === false) || visibleInactiveCities.length > 0
                 } else {
                     isParentVisible = true
                 }
 
                 const totalActiveCities = activeCitiesBase.length
-                const inUseCities = activeCitiesBase.filter((c) => !(c as any).is_protected || (c.usage_count && c.usage_count > 0)).length
+                const inUseCities = activeCitiesBase.filter((c) => !c.is_protected || (c.usage_count && c.usage_count > 0)).length
                 const hiddenCitiesCount = Math.max(0, totalActiveCities - inUseCities)
 
                 return {
@@ -1034,7 +1043,7 @@ export default function ChoicesManagementPage() {
                 }
             })
             .filter((countryGroup) => countryGroup.isVisible)
-    }, [countriesWithCities, scopeFilter, normalizedSearch, sortBy, sortOrder, expandedChildrenParents])
+    }, [countriesWithCities, scopeFilter, normalizedSearch, expandedChildrenParents, sortItems, filterItems])
 
     // Auto-expand parents when search matches children
     useEffect(() => {
@@ -1042,12 +1051,14 @@ export default function ChoicesManagementPage() {
             const matchingMakeIds = new Set<number>()
             filteredMakesWithModels.forEach((m) => {
                 const hasMatchingModel =
-                    (m.models_active || []).some((model: any) => matchesSearch(model.name, normalizedSearch)) ||
-                    (m.models_inactive || []).some((model: any) => matchesSearch(model.name, normalizedSearch))
+                    (m.models_active || []).some((model: ChoiceItem) => matchesSearch(model.name, normalizedSearch)) ||
+                    (m.models_inactive || []).some((model: ChoiceItem) => matchesSearch(model.name, normalizedSearch))
                 if (hasMatchingModel || matchesSearch(m.name, normalizedSearch)) {
                     matchingMakeIds.add(m.id)
                 }
             })
+            // Intended: open the matching groups once per new search; the user can still close them afterwards
+            // eslint-disable-next-line react-hooks/set-state-in-effect
             setExpandedMakes(matchingMakeIds)
 
             const matchingCatIds = new Set<number>()
@@ -1077,7 +1088,7 @@ export default function ChoicesManagementPage() {
         const filterByClass = (items: ChoiceItem[]) => {
             if (!["make", "body_type", "fuel_type", "doors"].includes(activeTab) || classFilter === "all") return items
             return items.filter((i) => {
-                return matchesClassFilter((i as any).vehicle_classes, classFilter)
+                return matchesClassFilter(i.vehicle_classes, classFilter)
             })
         }
 
@@ -1125,7 +1136,7 @@ export default function ChoicesManagementPage() {
             activeItems: sortItems(visibleActive),
             inactiveItems: sortItems(visibleInactive)
         }
-    }, [isFlatTab, choiceTypes, activeTab, classFilter, scopeFilter, sortBy, sortOrder, searchValue, expandedUnusedDrawers])
+    }, [isFlatTab, choiceTypes, activeTab, classFilter, scopeFilter, expandedUnusedDrawers, sortItems, filterItems, matchesClassFilter, normalizedSearch])
 
     const customMakes = useMemo(() => {
         return filteredMakesWithModels.filter((m) => !m.is_protected)
@@ -1174,6 +1185,8 @@ export default function ChoicesManagementPage() {
     }, [filteredCountriesWithCities, currentPage, perPage])
 
     useEffect(() => {
+        // Intended: back to page 1 whenever the tab, search, filter or sort changes
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         setPage(1)
     }, [activeTab, searchValue, scopeFilter, classFilter, sortBy, sortOrder])
 
@@ -1195,49 +1208,49 @@ export default function ChoicesManagementPage() {
                                 {item.percentage}%
                             </span>
                         )}
-                        {(item as any).vehicle_name && (
-                            (item as any).vehicle_id ? (
+                        {item.vehicle_name && (
+                            item.vehicle_id ? (
                                 <button
                                     type="button"
                                     onClick={(e) => {
                                         e.stopPropagation()
-                                        navigate(buildHref(`vehicles/${(item as any).vehicle_id}/edit`))
+                                        navigate(buildHref(`vehicles/${item.vehicle_id}/edit`))
                                     }}
                                     className="text-xs text-primary hover:text-primary/80 hover:underline cursor-pointer inline-flex items-center gap-1 font-medium transition-colors"
                                     title={t("choices.goToVehicle", "Go to vehicle")}
                                 >
                                     <span className="text-muted-foreground">—</span>
                                     <Car className="h-3 w-3 shrink-0 text-muted-foreground" />
-                                    <span>{(item as any).vehicle_name}</span>
+                                    <span>{item.vehicle_name}</span>
                                 </button>
                             ) : (
                                 <span className="text-xs text-muted-foreground italic">
-                                    — {(item as any).vehicle_name}
+                                    — {item.vehicle_name}
                                 </span>
                             )
                         )}
                         {typeKey === "payment_method" && (
                             <div className="inline-flex flex-wrap items-center gap-1">
-                                {(item as any).applies_to_buy && (
+                                {item.applies_to_buy && (
                                     <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                                         {t("choices.scopeBuy", "Buy")}
                                     </span>
                                 )}
-                                {(item as any).applies_to_sale && (
+                                {item.applies_to_sale && (
                                     <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
                                         {t("choices.scopeSale", "Sale")}
                                     </span>
                                 )}
-                                {(item as any).applies_to_transactions && (
+                                {item.applies_to_transactions && (
                                     <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
                                         {t("choices.scopeTransactions", "Transactions")}
                                     </span>
                                 )}
                             </div>
                         )}
-                        {["make", "body_type", "fuel_type", "doors"].includes(typeKey) && (item as any).vehicle_classes && (item as any).vehicle_classes.length > 0 && (
+                        {["make", "body_type", "fuel_type", "doors"].includes(typeKey) && item.vehicle_classes && item.vehicle_classes.length > 0 && (
                             <span className="inline-flex flex-wrap items-center gap-1">
-                                {((item as any).vehicle_classes as string[]).map((cls) => (
+                                {(item.vehicle_classes as string[]).map((cls) => (
                                     <span
                                         key={cls}
                                         className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/20"
@@ -1267,40 +1280,40 @@ export default function ChoicesManagementPage() {
                                 {item.percentage}%
                             </span>
                         )}
-                        {(item as any).vehicle_name && (
-                            (item as any).vehicle_id ? (
+                        {item.vehicle_name && (
+                            item.vehicle_id ? (
                                 <button
                                     type="button"
                                     onClick={(e) => {
                                         e.stopPropagation()
-                                        navigate(buildHref(`vehicles/${(item as any).vehicle_id}/edit`))
+                                        navigate(buildHref(`vehicles/${item.vehicle_id}/edit`))
                                     }}
                                     className="text-xs text-primary hover:text-primary/80 hover:underline cursor-pointer inline-flex items-center gap-1 font-medium transition-colors"
                                     title={t("choices.goToVehicle", "Go to vehicle")}
                                 >
                                     <span className="text-muted-foreground">—</span>
                                     <Car className="h-3 w-3 shrink-0 text-muted-foreground" />
-                                    <span>{(item as any).vehicle_name}</span>
+                                    <span>{item.vehicle_name}</span>
                                 </button>
                             ) : (
                                 <span className="text-xs text-muted-foreground italic">
-                                    — {(item as any).vehicle_name}
+                                    — {item.vehicle_name}
                                 </span>
                             )
                         )}
                         {typeKey === "payment_method" && (
                             <div className="inline-flex flex-wrap items-center gap-1">
-                                {(item as any).applies_to_buy && (
+                                {item.applies_to_buy && (
                                     <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                                         {t("choices.scopeBuy", "Buy")}
                                     </span>
                                 )}
-                                {(item as any).applies_to_sale && (
+                                {item.applies_to_sale && (
                                     <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
                                         {t("choices.scopeSale", "Sale")}
                                     </span>
                                 )}
-                                {(item as any).applies_to_transactions && (
+                                {item.applies_to_transactions && (
                                     <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
                                         {t("choices.scopeTransactions", "Transactions")}
                                     </span>
@@ -1312,9 +1325,9 @@ export default function ChoicesManagementPage() {
                                 → {item.mapped_to_name || item.mobile_de_mapping}
                             </span>
                         )}
-                        {["make", "body_type", "fuel_type", "doors"].includes(typeKey) && (item as any).vehicle_classes && (item as any).vehicle_classes.length > 0 && (
+                        {["make", "body_type", "fuel_type", "doors"].includes(typeKey) && item.vehicle_classes && item.vehicle_classes.length > 0 && (
                             <span className="inline-flex flex-wrap items-center gap-1">
-                                {((item as any).vehicle_classes as string[]).map((cls) => (
+                                {(item.vehicle_classes as string[]).map((cls) => (
                                     <span
                                         key={cls}
                                         className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/20"
@@ -1352,9 +1365,9 @@ export default function ChoicesManagementPage() {
                 {item.is_protected ? (
                     <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-muted-foreground text-left flex-1 min-w-0 py-0.5">
                         <span>{item.name}</span>
-                        {["make", "body_type", "fuel_type", "doors"].includes(typeKey) && (item as any).vehicle_classes && (item as any).vehicle_classes.length > 0 && (
+                        {["make", "body_type", "fuel_type", "doors"].includes(typeKey) && item.vehicle_classes && item.vehicle_classes.length > 0 && (
                             <span className="inline-flex flex-wrap items-center gap-1 opacity-70">
-                                {((item as any).vehicle_classes as string[]).map((cls) => (
+                                {(item.vehicle_classes as string[]).map((cls) => (
                                     <span
                                         key={cls}
                                         className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/20"
@@ -1376,9 +1389,9 @@ export default function ChoicesManagementPage() {
                                 → {item.mapped_to_name || item.mobile_de_mapping}
                             </span>
                         )}
-                        {["make", "body_type", "fuel_type", "doors"].includes(typeKey) && (item as any).vehicle_classes && (item as any).vehicle_classes.length > 0 && (
+                        {["make", "body_type", "fuel_type", "doors"].includes(typeKey) && item.vehicle_classes && item.vehicle_classes.length > 0 && (
                             <span className="inline-flex flex-wrap items-center gap-1 opacity-70">
-                                {((item as any).vehicle_classes as string[]).map((cls) => (
+                                {(item.vehicle_classes as string[]).map((cls) => (
                                     <span
                                         key={cls}
                                         className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/20"
@@ -1390,17 +1403,17 @@ export default function ChoicesManagementPage() {
                         )}
                         {typeKey === "payment_method" && (
                             <div className="inline-flex flex-wrap items-center gap-1 opacity-70">
-                                {(item as any).applies_to_buy && (
+                                {item.applies_to_buy && (
                                     <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                                         {t("choices.scopeBuy", "Buy")}
                                     </span>
                                 )}
-                                {(item as any).applies_to_sale && (
+                                {item.applies_to_sale && (
                                     <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
                                         {t("choices.scopeSale", "Sale")}
                                     </span>
                                 )}
-                                {(item as any).applies_to_transactions && (
+                                {item.applies_to_transactions && (
                                     <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
                                         {t("choices.scopeTransactions", "Transactions")}
                                     </span>
@@ -1425,7 +1438,7 @@ export default function ChoicesManagementPage() {
 
         const filterByClass = (items: ChoiceItem[]) => {
             if (!["make", "body_type", "fuel_type", "doors"].includes(typeKey) || classFilter === "all") return items
-            return items.filter((i) => matchesClassFilter((i as any).vehicle_classes, classFilter))
+            return items.filter((i) => matchesClassFilter(i.vehicle_classes, classFilter))
         }
 
         const rawAllActive = filterByClass(typeData.active || []).map((i) => ({ ...i, is_active: true }))
@@ -1581,9 +1594,9 @@ export default function ChoicesManagementPage() {
                                                         <span className="font-medium">
                                                             {item.name}
                                                         </span>
-                                                        {["body_type", "fuel_type", "doors"].includes(typeKey) && (item as any).vehicle_classes && (item as any).vehicle_classes.length > 0 && (
+                                                        {["body_type", "fuel_type", "doors"].includes(typeKey) && item.vehicle_classes && item.vehicle_classes.length > 0 && (
                                                             <span className="inline-flex flex-wrap items-center gap-0.5 ml-1">
-                                                                {((item as any).vehicle_classes as string[]).map((cls) => (
+                                                                {(item.vehicle_classes as string[]).map((cls) => (
                                                                     <span
                                                                         key={cls}
                                                                         className="inline-flex items-center rounded px-1 py-0.2 text-[9px] font-medium bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/20"
@@ -1657,7 +1670,7 @@ export default function ChoicesManagementPage() {
         )
     }
 
-    const renderMakeItem = (makeGroup: any) => {
+    const renderMakeItem = (makeGroup: MakeWithModels) => {
         const isExpanded = expandedMakes.has(makeGroup.id)
 
         return (
@@ -1701,7 +1714,7 @@ export default function ChoicesManagementPage() {
                                                 <button
                                                     onClick={(e) => {
                                                         e.stopPropagation()
-                                                        openEditModal("make", makeGroup as any)
+                                                        openEditModal("make", makeGroup)
                                                     }}
                                                     className="font-medium text-foreground hover:text-primary transition-colors text-left cursor-pointer"
                                                 >
@@ -1713,9 +1726,9 @@ export default function ChoicesManagementPage() {
                                                     → {makeGroup.mapped_to_name || makeGroup.mobile_de_mapping}
                                                 </span>
                                             )}
-                                            {(makeGroup as any).vehicle_classes && (makeGroup as any).vehicle_classes.length > 0 && (
+                                            {makeGroup.vehicle_classes && makeGroup.vehicle_classes.length > 0 && (
                                                 <span className="inline-flex flex-wrap items-center gap-1">
-                                                    {((makeGroup as any).vehicle_classes as string[]).map((cls) => (
+                                                    {(makeGroup.vehicle_classes as string[]).map((cls) => (
                                                         <span
                                                             key={cls}
                                                             className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/20"
@@ -1735,7 +1748,7 @@ export default function ChoicesManagementPage() {
                                                     type="button"
                                                     onClick={(e) => {
                                                         e.stopPropagation()
-                                                        openEditModal("make", makeGroup as any)
+                                                        openEditModal("make", makeGroup)
                                                     }}
                                                     className="h-7 w-7 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
                                                     title={t("common.edit", "Edit")}
@@ -1753,7 +1766,7 @@ export default function ChoicesManagementPage() {
                                                     type="button"
                                                     onClick={(e) => {
                                                         e.stopPropagation()
-                                                        handleDeleteClick("make", (makeGroup as any).id, makeGroup.name)
+                                                        handleDeleteClick("make", makeGroup.id, makeGroup.name)
                                                     }}
                                                     disabled={deactivateMutation.isPending}
                                                     className="h-7 w-7 flex items-center justify-center rounded-md text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
@@ -1782,7 +1795,7 @@ export default function ChoicesManagementPage() {
 
                                         const totalStandardCount = allActiveModels.filter((m) => Boolean(m.is_protected)).length
                                         const isStandardExpanded =
-                                            (makeGroup as any).isStandardExpanded ||
+                                            makeGroup.isStandardExpanded ||
                                             Boolean(normalizedSearch && (standardActiveModels.length > 0 || standardInactiveModels.length > 0))
 
                                         return (
@@ -2117,7 +2130,7 @@ export default function ChoicesManagementPage() {
                                     <button
                                         onClick={(e) => {
                                             e.stopPropagation()
-                                            openEditModal("category", categoryGroup as any)
+                                            openEditModal("category", categoryGroup)
                                         }}
                                         className="font-medium text-foreground hover:text-primary transition-colors text-left"
                                     >
@@ -2131,14 +2144,14 @@ export default function ChoicesManagementPage() {
                                             type="button"
                                             onClick={(e) => {
                                                 e.stopPropagation()
-                                                openEditModal("category", categoryGroup as any)
+                                                openEditModal("category", categoryGroup)
                                             }}
                                             className="h-7 w-7 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
                                             title={t("common.edit", "Edit")}
                                         >
                                             <Pencil className="h-3.5 w-3.5" />
                                         </button>
-                                        {(categoryGroup as any).is_protected ? (
+                                        {categoryGroup.is_protected ? (
                                             <span className="inline-flex items-center gap-1 text-xs text-muted-foreground font-medium" title={t("choices.protectedTooltip", "Protected system choice locked for marketplace integrity")}>
                                                 <Lock className="size-3 text-muted-foreground" />
                                                 {t("choices.protected", "Protected")}
@@ -2185,7 +2198,7 @@ export default function ChoicesManagementPage() {
 
                                         <div className="flex flex-wrap gap-2 pt-1">
                                             {categoryGroup.filteredActive.map((sub) => {
-                                                const isLocked = Boolean((sub as any).is_protected)
+                                                const isLocked = Boolean(sub.is_protected)
                                                 return (
                                                     <button
                                                         key={sub.id}
@@ -2202,9 +2215,9 @@ export default function ChoicesManagementPage() {
                                                         <span className="font-medium truncate max-w-[170px] group-hover:text-primary transition-colors">
                                                             {sub.name}
                                                         </span>
-                                                        {(sub as any).mobile_de_mapping && (sub as any).mobile_de_mapping.trim() !== "" && (sub as any).mobile_de_mapping.toUpperCase() !== "NONE" && (
+                                                        {sub.mobile_de_mapping && sub.mobile_de_mapping.trim() !== "" && sub.mobile_de_mapping.toUpperCase() !== "NONE" && (
                                                             <span className="inline-flex items-center rounded px-1.5 py-0.2 text-[9px] font-medium bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 shrink-0">
-                                                                {(sub as any).mobile_de_mapping}
+                                                                {sub.mobile_de_mapping}
                                                             </span>
                                                         )}
                                                     </button>
@@ -2330,7 +2343,7 @@ export default function ChoicesManagementPage() {
                                         <button
                                             onClick={(e) => {
                                                 e.stopPropagation()
-                                                openEditModal("country", countryGroup as any)
+                                                openEditModal("country", countryGroup)
                                             }}
                                             className="font-medium text-foreground hover:text-primary transition-colors text-left"
                                         >
@@ -2345,14 +2358,14 @@ export default function ChoicesManagementPage() {
                                             type="button"
                                             onClick={(e) => {
                                                 e.stopPropagation()
-                                                openEditModal("country", countryGroup as any)
+                                                openEditModal("country", countryGroup)
                                             }}
                                             className="h-7 w-7 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
                                             title={t("common.edit", "Edit")}
                                         >
                                             <Pencil className="h-3.5 w-3.5" />
                                         </button>
-                                        {(countryGroup as any).is_protected ? (
+                                        {countryGroup.is_protected ? (
                                             <span className="inline-flex items-center gap-1 text-xs text-muted-foreground font-medium" title={t("choices.protectedTooltip", "Protected system choice locked for marketplace integrity")}>
                                                 <Lock className="size-3 text-muted-foreground" />
                                                 {t("choices.protected", "Protected")}
@@ -2399,12 +2412,12 @@ export default function ChoicesManagementPage() {
 
                                         <div className="flex flex-wrap gap-2 pt-1">
                                             {activeCities.map((city) => {
-                                                const isLocked = Boolean((city as any).is_protected)
+                                                const isLocked = Boolean(city.is_protected)
                                                 return (
                                                     <button
                                                         key={`active-city-${city.id}`}
                                                         type="button"
-                                                        onClick={() => openEditModal("city", city as any, null, true)}
+                                                        onClick={() => openEditModal("city", city, null, true)}
                                                         title={isLocked ? `${city.name} (${t("choices.protectedTooltip", "Protected system choice locked for marketplace integrity")})` : city.name}
                                                         className={cn(
                                                             "inline-flex min-h-[30px] items-center gap-2 rounded-md border px-2.5 py-1 text-xs shadow-2xs transition-all cursor-pointer text-left group",
@@ -2416,9 +2429,9 @@ export default function ChoicesManagementPage() {
                                                         <span className="font-medium truncate max-w-[170px] group-hover:text-primary transition-colors">
                                                             {city.name}
                                                         </span>
-                                                        {(city as any).mobile_de_mapping && (city as any).mobile_de_mapping.trim() !== "" && (city as any).mobile_de_mapping.toUpperCase() !== "NONE" && (
+                                                        {city.mobile_de_mapping && city.mobile_de_mapping.trim() !== "" && city.mobile_de_mapping.toUpperCase() !== "NONE" && (
                                                             <span className="inline-flex items-center rounded px-1.5 py-0.2 text-[9px] font-medium bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 shrink-0">
-                                                                {(city as any).mobile_de_mapping}
+                                                                {city.mobile_de_mapping}
                                                             </span>
                                                         )}
                                                     </button>
@@ -2431,7 +2444,7 @@ export default function ChoicesManagementPage() {
                                                     className="inline-flex min-h-[32px] items-center justify-between gap-2 rounded-md border border-dashed border-gray-200/80 dark:border-border/60 bg-gray-50/60 dark:bg-zinc-900/30 px-2.5 py-1 text-xs opacity-70 hover:opacity-100 transition-all group"
                                                 >
                                                     <button
-                                                        onClick={() => openEditModal("city", city as any, null, false)}
+                                                        onClick={() => openEditModal("city", city, null, false)}
                                                         className="font-medium text-muted-foreground line-through hover:text-foreground transition-colors text-left truncate max-w-[160px]"
                                                         title={city.name}
                                                     >

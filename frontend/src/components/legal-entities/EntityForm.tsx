@@ -31,7 +31,7 @@ export function EntityForm({ data, onChange, errors }: EntityFormProps) {
     const { t } = useTranslation()
     const { data: choicesData } = useChoices()
 
-    const handleChange = (field: keyof LegalEntityCreatePayload, value: any) => {
+    const handleChange = (field: keyof LegalEntityCreatePayload, value: LegalEntityCreatePayload[keyof LegalEntityCreatePayload]) => {
         onChange({ ...data, [field]: value })
     }
 

@@ -355,10 +355,11 @@ export function VehicleTable({
                 size: 50,
             },
         ],
-        [onDeleteClick]
+        [onDeleteClick, basePath]
     )
 
     // Create table instance
+    // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table works with React's normal rendering; only the optional compiler optimisation is skipped
     const table = useReactTable({
         data: data?.items ?? [],
         columns,

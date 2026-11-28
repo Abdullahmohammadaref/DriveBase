@@ -8,6 +8,7 @@ This module provides REST API endpoints for:
 - PDF generation triggers
 """
 
+import logging
 from ninja import Router, Query, Form, File
 from ninja.files import UploadedFile
 from ninja.security import django_auth
@@ -34,6 +35,7 @@ from .permissions import require_transactions_access
 
 # Create router with session authentication
 router = Router(auth=django_auth, tags=["Transactions"])
+logger = logging.getLogger(__name__)
 
 
 # =============================================================================
@@ -69,19 +71,16 @@ def log_activity(
     else:
         details_str = str(details or "")
 
-    print(f"[ActivityLog-TX] ========== LOGGING ACTIVITY ==========")
-    print(f"[ActivityLog-TX] Action: {action}, Entity: {entity_type}, ID: {entity_id}, Name: {entity_name}")
     
     try:
         user = getattr(request, 'user', None)
         business = getattr(user, 'business', None) if user else None
-        print(f"[ActivityLog-TX] User: {user}, Business: {business}")
         
         if not user or not user.is_authenticated or not business:
-            print(f"[ActivityLog-TX] ERROR: Invalid user or business!")
+            logger.warning("Activity log not saved: no logged-in user or business")
             return
         
-        log_entry = ActivityLog.objects.create(
+        ActivityLog.objects.create(
             business=business,
             user=user,
             action=action,
@@ -90,11 +89,8 @@ def log_activity(
             entity_name=entity_name,
             details=details_str
         )
-        print(f"[ActivityLog-TX] SUCCESS! Created log ID: {log_entry.id}")
-    except Exception as e:
-        import traceback
-        print(f"[ActivityLog-TX] EXCEPTION: {type(e).__name__}: {e}")
-        traceback.print_exc()
+    except Exception:
+        logger.exception("Activity log could not be saved")
 
 
 def serialize_transaction_list(tx: Transaction):
@@ -584,7 +580,6 @@ def list_transactions(request, filters: TransactionFilters = Query(...)):
     business = get_user_business(request)
     
     # DEBUG: Log what we're querying
-    print(f"[DEBUG] Fetching transactions for business: {business}")
     
     # Base queryset
     qs = Transaction.objects.filter(business=business).select_related(
@@ -596,13 +591,11 @@ def list_transactions(request, filters: TransactionFilters = Query(...)):
     )
     
     # DEBUG: Log count before filters
-    print(f"[DEBUG] Total transactions before filters: {qs.count()}")
     
     # Apply filters
     qs = apply_transaction_filters(qs, filters)
     
     # DEBUG: Log count after filters
-    print(f"[DEBUG] Total transactions after filters: {qs.count()}")
     
     # Calculate financial summary BEFORE pagination (on filtered results)
     financial_summary = calculate_financial_summary(qs)
@@ -618,7 +611,6 @@ def list_transactions(request, filters: TransactionFilters = Query(...)):
     items = [serialize_transaction_list(tx) for tx in page_obj.object_list]
     
     # DEBUG: Log items count
-    print(f"[DEBUG] Returning {len(items)} transactions")
     
     return TransactionsResponse(
         transactions=PaginatedTransactions(
@@ -674,7 +666,7 @@ def export_transactions_pdf(request, filters: TransactionFilters = Query(...)):
         filter_summary.append(f"Betrag bis: {filters.max_amount}")
 
     # Generate the PDF
-    from .views import generate_transactions_summary_pdf
+    from .pdf_generators.transaction_pdfs import generate_transactions_summary_pdf
     # The PDF module is deployed separately (private repo); pass the filters only if that version accepts them
     import inspect
     extra = {}
@@ -1400,7 +1392,7 @@ def import_transactions_csv(
                 created_count += 1
             
         except Exception as e:
-            print(f"[IMPORT ERROR] Row {index + 2}: {str(e)}")
+            logger.warning("Bank import: row %s skipped: %s", index + 2, e)
             error_details.append(f"Row {index + 2}: {str(e)}")
             error_count += 1
             continue
@@ -1414,15 +1406,18 @@ def import_transactions_csv(
             # First, create any new currencies
             if currencies_to_create:
                 Currency.objects.bulk_create(list(currencies_to_create.values()))
-                print(f"[IMPORT] Created {len(currencies_to_create)} new currencies")
             
             # Bulk CREATE new transactions in batches of 1000
             if transactions_to_create:
+                # 27 Nov 2026 (B9): number the new rows here, inside the transaction (SQLite holds the write
+                # lock from its start), so a car or bank row saved during the import cannot take the same number
+                highest = Transaction.objects.filter(business=business).aggregate(m=Max('internal_id'))['m'] or 0
+                for offset, new_tx in enumerate(transactions_to_create, start=1):
+                    new_tx.internal_id = highest + offset
                 batch_size = 1000
                 for i in range(0, len(transactions_to_create), batch_size):
                     batch = transactions_to_create[i:i + batch_size]
                     Transaction.objects.bulk_create(batch)
-                    print(f"[IMPORT] Created batch {i // batch_size + 1}: {len(batch)} transactions")
             
             # Bulk UPDATE existing transactions' method in batches of 1000
             if transactions_to_update:
@@ -1430,10 +1425,9 @@ def import_transactions_csv(
                 for i in range(0, len(transactions_to_update), batch_size):
                     batch = transactions_to_update[i:i + batch_size]
                     Transaction.objects.bulk_update(batch, ['method'])
-                    print(f"[IMPORT] Updated batch {i // batch_size + 1}: {len(batch)} transactions (method)")
                     
     except Exception as e:
-        print(f"[IMPORT ERROR] Bulk operation failed: {str(e)}")
+        logger.exception("Bank import: saving the rows failed")
         return 400, ErrorResponse(detail=f"Failed to save transactions: {str(e)}")
     
     # Build result message
@@ -1486,9 +1480,8 @@ def import_transactions_csv(
                 entity_name=log_entity_name,
                 details=json.dumps(log_details, ensure_ascii=False)
             )
-            print(f"[ActivityLog-TX] Successfully logged CSV import ({'System' if is_auto_sync else 'User'})")
         except Exception as log_ex:
-            print(f"[ActivityLog-TX] Failed to create activity log: {log_ex}")
+            logger.warning("Bank import: activity log not saved: %s", log_ex)
 
     return 200, ImportTransactionsResponse(
         success=True,

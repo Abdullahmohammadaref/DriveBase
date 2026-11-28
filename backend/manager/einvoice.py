@@ -337,8 +337,17 @@ def with_draft_mark(pdf_bytes):
 
 
 def _attach(pdf_bytes, xml_bytes):
+    """27 Nov 2026: adds the sRGB colour profile first (strict PDF/A-3), then the XML and the PDF/A-3 marker."""
     from drafthorse.pdf import attach_xml
-    return attach_xml(pdf_bytes, xml_bytes)
+    from .pdfa import add_srgb_output_intent
+    return attach_xml(add_srgb_output_intent(pdf_bytes), xml_bytes)
+
+
+def _invoice_pdf_strict(request, vehicle, number):
+    """The invoice drawn with its fonts built into the file (pdfa.embedded_helvetica)."""
+    from .pdfa import embedded_helvetica
+    with embedded_helvetica():
+        return invoice_pdf(request, vehicle, number)
 
 
 # =============================================================================
@@ -353,7 +362,7 @@ def preview(request, vehicle):
     number = vehicle.sale_invoice_number or "Rng-ENTWURF"
     # Building the XML also checks the data against the official schema before he confirms
     build_xml(vehicle, number, timezone.localdate(), amounts_for(vehicle))
-    return with_draft_mark(invoice_pdf(request, vehicle, number))
+    return with_draft_mark(_invoice_pdf_strict(request, vehicle, number))
 
 
 def _next_free_number(business, wanted=None):
@@ -377,7 +386,7 @@ def issue_invoice(request, vehicle):
         issue_date = timezone.localdate()
         amounts = amounts_for(vehicle)
         xml = build_xml(vehicle, number, issue_date, amounts)
-        pdf = _attach(invoice_pdf(request, vehicle, number), xml)
+        pdf = _attach(_invoice_pdf_strict(request, vehicle, number), xml)
         return EInvoice.objects.create(
             business=business, vehicle=vehicle, kind='invoice', number=number, issue_date=issue_date,
             created_by=request.user, buyer_name=vehicle.buyer.name, tax_category=amounts.category,
@@ -400,7 +409,10 @@ def issue_cancellation(request, invoice, reason=""):
         amounts = Amounts(invoice.tax_category, invoice.vat_rate or Decimal('0'),
                           invoice.net_amount, invoice.vat_amount, invoice.gross_amount)
         xml = build_xml(vehicle, number, issue_date, amounts, kind='cancellation', original=invoice)
-        pdf = _attach(cancellation_pdf(vehicle, number, issue_date, amounts, invoice, reason), xml)
+        from .pdfa import embedded_helvetica
+        with embedded_helvetica():
+            credit_note = cancellation_pdf(vehicle, number, issue_date, amounts, invoice, reason)
+        pdf = _attach(credit_note, xml)
         return EInvoice.objects.create(
             business=invoice.business, vehicle=vehicle, kind='cancellation', number=number,
             issue_date=issue_date, created_by=request.user, buyer_name=invoice.buyer_name,

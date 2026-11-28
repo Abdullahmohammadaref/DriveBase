@@ -75,6 +75,16 @@ function formatTimestamp(timestamp: string): string {
 /**
  * Activity Logs page - full history of user actions
  */
+/** Sort arrow in a column header (27 Nov 2026: moved out of the page so it is not re-created on every render). */
+function SortIndicator({ column, sort, order }: { column: string; sort?: string; order?: string }) {
+    if (sort !== column) {
+        return <ArrowUpDown className="ml-1 h-3 w-3 opacity-40" />
+    }
+    return order === "asc"
+        ? <ChevronUp className="ml-1 h-3 w-3" />
+        : <ChevronDown className="ml-1 h-3 w-3" />
+}
+
 export function ActivityLogsPage() {
     const { t, i18n } = useTranslation()
 
@@ -142,15 +152,6 @@ export function ActivityLogsPage() {
     )
 
     // Sort indicator helper
-    const SortIndicator = ({ column }: { column: string }) => {
-        if (filters.sort !== column) {
-            return <ArrowUpDown className="ml-1 h-3 w-3 opacity-40" />
-        }
-        return filters.order === "asc"
-            ? <ChevronUp className="ml-1 h-3 w-3" />
-            : <ChevronDown className="ml-1 h-3 w-3" />
-    }
-
     return (
         <div className="space-y-3">
                 {/* Page Header */}
@@ -252,7 +253,7 @@ export function ActivityLogsPage() {
                                 >
                                     <span className="flex items-center">
                                         {t("activityLogs.timestamp", "Timestamp")}
-                                        <SortIndicator column="timestamp" />
+                                        <SortIndicator column="timestamp" sort={filters.sort} order={filters.order} />
                                     </span>
                                 </TableHead>
                             </TableRow>

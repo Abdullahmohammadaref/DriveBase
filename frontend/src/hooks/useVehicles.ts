@@ -168,7 +168,7 @@ export function useDeleteVehicle() {
             const unlinkDelete = typeof args === "number" ? false : args.unlinkDelete
             const deleteMode = typeof args === "number" ? undefined : args.deleteMode
 
-            const params: Record<string, any> = {}
+            const params: Record<string, unknown> = {}
             if (forceCascade) params.force_cascade = true
             if (unlinkDelete) params.unlink_delete = true
             if (deleteMode) params.delete_mode = deleteMode

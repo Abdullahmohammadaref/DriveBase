@@ -31,7 +31,7 @@ from manager.models import (
     DocumentButton, DocumentField, DocumentTemplate, LegalEntity, SavedDocument, Vehicle,
 )
 
-from .test_setup import BaseTestCase
+from .test_setup import BaseTestCase, needs_private_pdfs
 
 User = get_user_model()
 
@@ -493,6 +493,7 @@ class SavedCopyTests(DocumentsBase):
         self.assertTrue(res.json()['data_changed'])
         self.assertFalse(res.json()['layout_changed'])
 
+    @needs_private_pdfs
     def test_code_fingerprint_change_counts_as_new_layout(self):
         setup_code_documents(self.business_a)
         invoice = DocumentTemplate.objects.get(business=self.business_a, code_key='receipt')
@@ -544,6 +545,7 @@ class CodeDocumentTests(DocumentsBase):
         self.assertEqual(invoice.code_key, 'receipt')
         self.assertTrue(invoice.keep_saved_copy)
 
+    @needs_private_pdfs
     def test_old_addresses_are_unchanged_for_the_first_dealer(self):
         setup_code_documents(self.business_a)
         module = code_kind._module()
@@ -557,6 +559,7 @@ class CodeDocumentTests(DocumentsBase):
             self.assertEqual(pdf_text(res.content), pdf_text(old), doc.legacy_slug)
             self.assertEqual(page_count(res.content), page_count(old), doc.legacy_slug)
 
+    @needs_private_pdfs
     def test_old_zip_keeps_file_names(self):
         setup_code_documents(self.business_a)
         res = self.client.get(f"/api/vehicles/{self.car.internal_id}/pdf/download-zip?docs=receipt,identity-check")
@@ -590,6 +593,7 @@ class CodeDocumentTests(DocumentsBase):
         self.assertEqual(res.status_code, 500)
         self.assertEqual(res.json()['detail'], 'pdf_failed')
 
+    @needs_private_pdfs
     def test_e_invoice_uses_the_invoice_document(self):
         from manager import einvoice
         b = self.business_a

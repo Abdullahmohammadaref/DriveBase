@@ -124,7 +124,7 @@ function NewPasswordForm({
             } else {
                 setError(result.message)
             }
-        } catch (err) {
+        } catch {
             setError(t("auth.unexpectedError", "An unexpected error occurred"))
         } finally {
             setIsLoading(false)
@@ -290,7 +290,7 @@ export function ForgotPasswordPage() {
             } else {
                 setError(result.message)
             }
-        } catch (err) {
+        } catch {
             setError(t("auth.unexpectedError", "An unexpected error occurred"))
         } finally {
             setIsLoading(false)
@@ -492,7 +492,7 @@ export function ForgotEmailPage() {
             } else {
                 setError(result.message)
             }
-        } catch (err) {
+        } catch {
             setError(t("auth.unexpectedError", "An unexpected error occurred"))
         } finally {
             setIsLoading(false)

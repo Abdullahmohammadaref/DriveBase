@@ -37,7 +37,10 @@ def create_db_snapshot():
     if os.path.exists(db_path):
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         backup_path = f"{db_path}.pre_restore_sqlite_{timestamp}.bak"
-        shutil.copy2(db_path, backup_path)
+        # 27 Nov 2026: SQLite's own backup, so changes still in the WAL file are included (a file copy can miss them)
+        import sqlite3
+        with sqlite3.connect(db_path) as source, sqlite3.connect(backup_path) as target:
+            source.backup(target)
         print(f"[BACKUP] Safety snapshot created at: {backup_path}")
         return backup_path
     return None

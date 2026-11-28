@@ -22,7 +22,7 @@ export function createIDBPersister(idbKey = "drivebase-cache-v2"): Persister {
                 // Ensure auth queries are strictly stripped from disk storage
                 if (persistClient?.clientState?.queries) {
                     persistClient.clientState.queries = persistClient.clientState.queries.filter(
-                        (q: any) => q.queryKey?.[0] !== "auth"
+                        (q) => q.queryKey?.[0] !== "auth"
                     )
                 }
                 await set(idbKey, persistClient)
@@ -36,7 +36,7 @@ export function createIDBPersister(idbKey = "drivebase-cache-v2"): Persister {
                 if (client?.clientState?.queries) {
                     // Strip out any auth queries that may have been previously cached
                     client.clientState.queries = client.clientState.queries.filter(
-                        (q: any) => q.queryKey?.[0] !== "auth"
+                        (q) => q.queryKey?.[0] !== "auth"
                     )
                 }
                 return client

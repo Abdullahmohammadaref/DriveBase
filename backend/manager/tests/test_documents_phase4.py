@@ -2,6 +2,7 @@
 Dealer documents, phase 4 (27 Nov 2026): EU flag on countries and the region suggestion, boxes
 placed in the app, switching the first dealer from built-in documents to their own, Word files.
 """
+from .test_setup import needs_private_pdfs
 import io
 import json
 import unittest
@@ -190,6 +191,7 @@ class SwitchTests(DocumentsBase):
         self.client.get(f"/api/vehicles/{self.car.internal_id}/pdf/receipt?region=eu")
         self.assertTrue(SavedDocument.objects.filter(template=self.receipt).exists())
 
+    @needs_private_pdfs
     def test_switch_and_switch_back(self):
         switch_to_replacement(self.form, self.root_a)
         self.receipt.refresh_from_db()
@@ -213,6 +215,7 @@ class SwitchTests(DocumentsBase):
         self.assertTrue(DocumentButtonItem.objects.filter(template=self.receipt, button__name='Quittung / Rechnung').exists())
         self.assertTrue(SavedDocument.objects.filter(template=self.receipt).exists())
 
+    @needs_private_pdfs
     def test_only_the_administrator_switches(self):
         url = f"/api/document-templates/{self.form.internal_id}/switch"
         self.assertEqual(self.client.post(url).status_code, 403)
@@ -221,6 +224,7 @@ class SwitchTests(DocumentsBase):
         self.client.force_login(self.root_b)
         self.assertEqual(self.client.post(f"/api/document-templates/{self.form.internal_id}/switch-back").status_code, 404)
 
+    @needs_private_pdfs
     def test_switch_needs_a_ready_document(self):
         DocumentField.objects.filter(business=self.business_a, name='Preis').delete()
         with self.assertRaises(DocumentError) as ctx:

@@ -46,7 +46,7 @@ export function getBoolPref(key: string, defaultValue = false): boolean {
         if (match) return match[1] === "true"
         const val = localStorage.getItem(key)
         if (val !== null) return val === "true"
-    } catch { }
+    } catch { /* storage blocked: use the default */ }
     return defaultValue
 }
 
@@ -55,7 +55,7 @@ export function saveBoolPref(key: string, value: boolean): void {
     try {
         document.cookie = `${key}=${value}; path=/; max-age=${60 * 60 * 24 * 365}; SameSite=Lax`
         localStorage.setItem(key, String(value))
-    } catch { }
+    } catch { /* storage blocked: use the default */ }
 }
 
 export { SPLIT_MIN, SPLIT_MAX }

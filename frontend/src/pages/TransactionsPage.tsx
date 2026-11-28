@@ -102,6 +102,7 @@ export function TransactionsPage() {
         } else if (!selectedUnmappedMethod) {
             setSelectedUnmappedMethod(paymentMethods[0].value)
         }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when another file comes up; re-running on every pick would undo the user's choice
     }, [currentUnmapped?.file.name, paymentMethods])
 
     // Surface auto-sync summary toast when background sync completes

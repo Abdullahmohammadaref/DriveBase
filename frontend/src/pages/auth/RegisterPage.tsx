@@ -154,7 +154,7 @@ export function RegisterPage() {
             } else {
                 setError(result.message)
             }
-        } catch (err) {
+        } catch {
             setError(t("auth.unexpectedError", "An unexpected error occurred."))
         } finally {
             setIsLoading(false)

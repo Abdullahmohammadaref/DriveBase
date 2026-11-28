@@ -117,33 +117,23 @@ def log_activity(
     else:
         details_str = str(details or "")
 
-    print(f"[ActivityLog] ========== LOGGING ACTIVITY ==========")
-    print(f"[ActivityLog] Action: {action}")
-    print(f"[ActivityLog] Entity Type: {entity_type}")
-    print(f"[ActivityLog] Entity ID: {entity_id}")
-    print(f"[ActivityLog] Entity Name: {entity_name}")
-    print(f"[ActivityLog] Details: {details_str}")
     
     try:
         # Check user context
         user = getattr(request, 'user', None)
-        print(f"[ActivityLog] User from request: {user}")
-        print(f"[ActivityLog] User is authenticated: {user.is_authenticated if user else 'N/A'}")
         
         if not user or not user.is_authenticated:
-            print(f"[ActivityLog] ERROR: User is not authenticated or missing!")
+            logger.warning("Activity log not saved: no logged-in user")
             return
         
         business = getattr(user, 'business', None)
-        print(f"[ActivityLog] Business: {business}")
         
         if not business:
-            print(f"[ActivityLog] ERROR: User has no business!")
+            logger.warning("Activity log not saved: the user has no business")
             return
         
         # Create the log entry
-        print(f"[ActivityLog] Creating ActivityLog entry...")
-        log_entry = ActivityLog.objects.create(
+        ActivityLog.objects.create(
             business=business,
             user=user,
             action=action,
@@ -152,15 +142,9 @@ def log_activity(
             entity_name=entity_name,
             details=details_str
         )
-        print(f"[ActivityLog] SUCCESS! Created log entry with ID: {log_entry.id}")
-        print(f"[ActivityLog] =========================================")
         
-    except Exception as e:
-        import traceback
-        print(f"[ActivityLog] EXCEPTION OCCURRED: {type(e).__name__}: {e}")
-        print(f"[ActivityLog] Traceback:")
-        traceback.print_exc()
-        print(f"[ActivityLog] =========================================")
+    except Exception:
+        logger.exception("Activity log could not be saved")
 
 
 def serialize_vehicle_list(vehicle: Vehicle) -> dict:
@@ -3351,22 +3335,9 @@ def get_recent_activity_logs(request):
     """
     business = get_user_business(request)
     
-    print(f"[ActivityLog-API] Fetching recent logs for business: {business}")
-    
     logs = visible_activity_logs(ActivityLog.objects.filter(business=business), request.user).select_related('user')[:5]
     
-    print(f"[ActivityLog-API] Found {logs.count() if hasattr(logs, 'count') else len(list(logs))} logs")
-    
-    # Check total count in database
-    total_count = visible_activity_logs(ActivityLog.objects.filter(business=business), request.user).count()
-    print(f"[ActivityLog-API] Total logs in database for this business: {total_count}")
-    
-    # Also check all logs regardless of business
-    all_logs_count = ActivityLog.objects.count()
-    print(f"[ActivityLog-API] Total logs in database (all businesses): {all_logs_count}")
-    
     result_logs = list(logs)
-    print(f"[ActivityLog-API] Returning {len(result_logs)} logs")
     
     return {
         "logs": [

@@ -69,7 +69,7 @@ export function VehicleFiltersSidebar({
 
             return newFilters
         })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
     }, [onApplyFilters])
 
     return (
@@ -365,7 +365,7 @@ export function VehicleFiltersSidebar({
                                     onChange={(e) =>
                                         updateFilter("min_buy_date", e.target.value || undefined, true)
                                     }
-                                    onClick={(e) => { try { e.currentTarget.showPicker(); } catch (err) { } }}
+                                    onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* showPicker is not supported in every browser */ } }}
                                 />
                             </div>
                             <div className="space-y-2">
@@ -378,7 +378,7 @@ export function VehicleFiltersSidebar({
                                     onChange={(e) =>
                                         updateFilter("max_buy_date", e.target.value || undefined, true)
                                     }
-                                    onClick={(e) => { try { e.currentTarget.showPicker(); } catch (err) { } }}
+                                    onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* showPicker is not supported in every browser */ } }}
                                 />
                             </div>
                         </div>
@@ -394,7 +394,7 @@ export function VehicleFiltersSidebar({
                                     onChange={(e) =>
                                         updateFilter("min_sale_date", e.target.value || undefined, true)
                                     }
-                                    onClick={(e) => { try { e.currentTarget.showPicker(); } catch (err) { } }}
+                                    onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* showPicker is not supported in every browser */ } }}
                                 />
                             </div>
                             <div className="space-y-2">
@@ -407,7 +407,7 @@ export function VehicleFiltersSidebar({
                                     onChange={(e) =>
                                         updateFilter("max_sale_date", e.target.value || undefined, true)
                                     }
-                                    onClick={(e) => { try { e.currentTarget.showPicker(); } catch (err) { } }}
+                                    onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* showPicker is not supported in every browser */ } }}
                                 />
                             </div>
                         </div>

@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom"
 import { useTranslation } from "react-i18next"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { Building, Save, Plus, ArrowLeft, Eye, EyeOff, Download, Loader2 } from "lucide-react"
-import api from "@/lib/api"
+import api, { apiErrorDetail } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { StickyFooter } from "@/components/StickyFooter"
 import { VehicleImageUpload } from "@/components/vehicles/VehicleImageUpload"
@@ -235,9 +235,9 @@ export default function BusinessSettingsPage() {
             queryClient.invalidateQueries({ queryKey: ["business-settings"] })
             queryClient.invalidateQueries({ queryKey: ["employees"] })
             queryClient.invalidateQueries({ queryKey: ["choices"] })
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error("Failed to save changes:", error)
-            setSaveError(error.response?.data?.detail || "Failed to save changes. Please try again.")
+            setSaveError(apiErrorDetail(error, "Failed to save changes. Please try again."))
         } finally {
             setIsSaving(false)
         }

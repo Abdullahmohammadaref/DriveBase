@@ -46,7 +46,7 @@ drivebase/
 | File | Purpose |
 |---|---|
 | `settings.py` | Main Django configuration (DB, auth, CORS, i18n, CSRF, middleware, static files) |
-| `urls.py` | Root URL routing — mounts Django Ninja API at `/api/`, Rosetta at `/rosetta/` |
+| `urls.py` | Root URL routing — mounts Django Ninja API at `/api/`, Rosetta at `/rosetta/`; `/login` (name `user-login`) only redirects to the React login page (the old Django pages were removed 27 Nov 2026) |
 | `wsgi.py` | WSGI entry point for production deployment |
 | `asgi.py` | ASGI entry point (unused in current deployment) |
 
@@ -91,7 +91,7 @@ This is the **only Django app**. All models, APIs, and views live here.
 |---|---|
 | `pdf_generators/vehicle_pdfs.py` | Vehicle PDF generators (private, gitignored); the first dealer's six documents, used as documents of kind "code" |
 | `pdf_generators/transaction_pdfs.py` | Transaction PDF generators (private, gitignored) |
-| `views.py` | **Legacy views** — imports the generators (transaction PDFs still go through it) |
+| `pdfa.py` | Strict PDF/A-3 for e-invoices: Helvetica drawn with the built-in Liberation Sans (same letter widths) and an sRGB colour profile |
 | `pdf_helpers.py` | Compatibility helpers that adapt model fields for the PDF generators |
 | `documents/` | Dealer documents (27 Nov 2026): `values.py` (fixed list of app values + builder, Decimal), `words.py` (German amount in words), `conditions.py`, `pdf_forms.py` (read/check/fill/flatten PDF forms), `code_kind.py` (calls the private generators), `service.py` (matching, PDFs, saved copies, ZIP, old `/pdf/*` addresses), `samples.py` (preview car), `setup.py` (first dealer's setup) |
 | `management/commands/setup_code_documents.py` | Fills in the first dealer's documents and buttons as data |
@@ -104,7 +104,8 @@ This is the **only Django app**. All models, APIs, and views live here.
 
 | File | Purpose |
 |---|---|
-| `tokens.py` | Token generation helpers for auth flows (magic links, approval tokens) |
+| `rate_limit.py` | Attempt limits for login, password reset and registration |
+| `secret_box.py` | Encryption of secrets stored in the database (mobile.de password), key `FIELD_ENCRYPTION_KEY` |
 
 #### Admin
 

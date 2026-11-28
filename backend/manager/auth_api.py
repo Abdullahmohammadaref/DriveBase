@@ -30,7 +30,6 @@ from django.utils import timezone
 from django.conf import settings
 from typing import Optional
 
-from .tokens import account_activation_token
 from .models import AuthActionRequest
 from . import rate_limit
 

@@ -18,6 +18,7 @@ export function PerPageInput({ value, onChange, label = "per page", total }: Per
     // Keep input in sync when effectiveDisplay changes (e.g. filter applied/removed or preference changed)
     useEffect(() => {
         if (!isFocused) {
+            // eslint-disable-next-line react-hooks/set-state-in-effect -- keeps the box in step with the page size while it is not being edited
             setInputValue(String(effectiveDisplay))
         }
     }, [effectiveDisplay, isFocused])

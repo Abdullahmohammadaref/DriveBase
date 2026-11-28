@@ -8,6 +8,7 @@ import { getHomePath } from "@/lib/homePath"
 /**
  * Helper to construct the dashboard route respecting current locale
  */
+// eslint-disable-next-line react-refresh/only-export-components -- kept next to its component/provider; only affects hot reload during development
 export function getDashboardPath(businessSlug: string, locale?: string): string {
     const currentLocale = (locale && (SUPPORTED_LOCALES as readonly string[]).includes(locale))
         ? (locale as SupportedLocale)

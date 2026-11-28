@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useAuth } from "@/lib/auth"
 import { useAuthPolling, PollStatus } from "@/hooks/useAuthPolling"
-import api from "@/lib/api"
+import api, { apiErrorDetail } from "@/lib/api"
 
 // =============================================================================
 // Polling Status Display Component
@@ -116,8 +116,8 @@ function UsernameSection({ currentUsername }: { currentUsername: string }) {
                 queryClient.invalidateQueries({ queryKey: ["auth", "me"] })
                 setTimeout(() => setSuccess(false), 3000)
             }
-        } catch (err: any) {
-            setError(err.response?.data?.detail || "Failed to update username.")
+        } catch (err: unknown) {
+            setError(apiErrorDetail(err, "Failed to update username."))
         } finally {
             setIsLoading(false)
         }
@@ -218,8 +218,8 @@ function PasswordSection() {
                 setStep("polling")
                 startPolling(response.data.request_id)
             }
-        } catch (err: any) {
-            setError(err.response?.data?.detail || "Failed to initiate password change.")
+        } catch (err: unknown) {
+            setError(apiErrorDetail(err, "Failed to initiate password change."))
         } finally {
             setIsLoading(false)
         }
@@ -418,8 +418,8 @@ function EmailSection({ currentEmail }: { currentEmail: string }) {
                 setStep("polling")
                 startPolling(response.data.request_id)
             }
-        } catch (err: any) {
-            setError(err.response?.data?.detail || "Failed to initiate email change.")
+        } catch (err: unknown) {
+            setError(apiErrorDetail(err, "Failed to initiate email change."))
         } finally {
             setIsLoading(false)
         }
@@ -558,8 +558,8 @@ function BackupEmailSection({ currentBackupEmail }: { currentBackupEmail: string
                 setStep("polling")
                 startPolling(response.data.request_id)
             }
-        } catch (err: any) {
-            setError(err.response?.data?.detail || "Failed to initiate backup email change.")
+        } catch (err: unknown) {
+            setError(apiErrorDetail(err, "Failed to initiate backup email change."))
         } finally {
             setIsLoading(false)
         }

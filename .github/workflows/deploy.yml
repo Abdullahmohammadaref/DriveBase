@@ -6,7 +6,55 @@ on:
   workflow_dispatch:
 
 jobs:
+  # 27 Nov 2026 (full app check B11): nothing is deployed unless the backend tests pass.
+  # The private PDF files are not in this repo, so the tests that draw those PDFs are skipped here
+  # (they still run on a machine that has the files). Tests run on a throwaway SQLite database.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements.txt
+
+      - name: Django checks
+        working-directory: backend
+        run: python manage.py check
+
+      - name: Check for missing migrations
+        working-directory: backend
+        run: python manage.py makemigrations --check --dry-run
+
+      - name: Backend tests
+        working-directory: backend
+        run: python manage.py test manager.tests
+
+      # 27 Nov 2026: the frontend lint is clean (0 problems); keep it that way
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Frontend lint
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+
   deploy:
+    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -95,13 +143,20 @@ jobs:
             echo "=== Updating Docker Containers ==="
             cd /home/ubuntu/drivebase
             
-            # Rebuild image only if Dockerfile or requirements.txt changed, or if image is missing
+            # Rebuild image only if Dockerfile or requirements.txt changed, or if image is missing.
+            # 27 Nov 2026: compared with what the current image was built from (stored after each successful
+            # build), not with the previous pull, so a deploy that failed half way cannot skip a needed rebuild.
+            IMAGE_HASH_FILE=/home/ubuntu/drivebase-image.hash
+            NEW_HASH=$(cat Dockerfile backend/requirements.txt | sha256sum | cut -d' ' -f1)
+            OLD_HASH=$(cat "$IMAGE_HASH_FILE" 2>/dev/null || true)
             if ! docker image inspect drivebase-django:latest >/dev/null 2>&1; then
               echo "Django image not found. Building..."
               docker compose build django
-            elif git diff --name-only HEAD@{1} HEAD 2>/dev/null | grep -qE "Dockerfile|backend/requirements.txt"; then
-              echo "Dependencies changed. Rebuilding Django image..."
+              echo "$NEW_HASH" > "$IMAGE_HASH_FILE"
+            elif [ "$NEW_HASH" != "$OLD_HASH" ]; then
+              echo "Dockerfile or requirements changed since the image was built. Rebuilding Django image..."
               docker compose build django
+              echo "$NEW_HASH" > "$IMAGE_HASH_FILE"
             else
               echo "Dependencies unchanged. Skipping slow image rebuild."
             fi

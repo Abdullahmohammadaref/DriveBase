@@ -98,7 +98,7 @@ export function ImportTransactionsModal({
                 file: selectedFile,
                 method: String(selectedMethod), // Backend expects string ID
             })
-        } catch (error) {
+        } catch {
             // Error is handled by mutation
         }
     }
@@ -198,7 +198,7 @@ export function ImportTransactionsModal({
 
                     {importMutation.isError && (
                         <div className="rounded-lg bg-destructive/10 border border-destructive/30 p-3 text-sm text-destructive">
-                            {(importMutation.error as any)?.message || "Import failed"}
+                            {importMutation.error?.message || "Import failed"}
                         </div>
                     )}
                 </div>

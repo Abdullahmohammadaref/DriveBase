@@ -1,3 +1,4 @@
+import type { Update } from "@tauri-apps/plugin-updater"
 import { useState, useEffect } from "react"
 import { useTranslation } from "react-i18next"
 import { Rocket, RefreshCw } from "lucide-react"
@@ -9,7 +10,7 @@ export function DesktopUpdatePill() {
     const { t } = useTranslation()
     const [status, setStatus] = useState<UpdateStatus>("idle")
     const [newVersion, setNewVersion] = useState<string>("")
-    const [updateHandle, setUpdateHandle] = useState<any>(null)
+    const [updateHandle, setUpdateHandle] = useState<Update | null>(null)
 
     useEffect(() => {
         // Only run if running inside the Tauri native desktop wrapper

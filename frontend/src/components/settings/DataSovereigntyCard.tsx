@@ -43,8 +43,8 @@ export default function DataSovereigntyCard() {
       if (savedPath) {
         setExportMessage(t("businessSettings.exportSuccess", `Backup exported successfully to: ${savedPath}`))
       }
-    } catch (err: any) {
-      setExportMessage(t("businessSettings.exportError", `Failed to export backup: ${err?.message || err}`))
+    } catch (err: unknown) {
+      setExportMessage(t("businessSettings.exportError", `Failed to export backup: ${err instanceof Error ? err.message : String(err)}`))
     } finally {
       setExporting(false)
       setTimeout(() => setExportMessage(null), 6000)

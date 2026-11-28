@@ -87,6 +87,7 @@ export function SmartDeleteModal({
     // Reset local state when modal closes or opens
     useEffect(() => {
         if (!open) {
+            // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the choices each time the window closes
             setSelectedMode("deactivate")
             setShowSecondaryConfirm(false)
         }
@@ -97,7 +98,7 @@ export function SmartDeleteModal({
         queryKey: ["delete-check", entityType, entityId, choiceType],
         queryFn: async () => {
             if (!entityId) throw new Error("No entity ID")
-            const params: Record<string, any> = {
+            const params: Record<string, unknown> = {
                 entity_type: entityType,
                 entity_id: entityId,
             }
@@ -113,6 +114,7 @@ export function SmartDeleteModal({
     // If zero history exists, default to unlink_delete (which acts as a direct delete)
     useEffect(() => {
         if (checkData?.can_hard_delete) {
+            // eslint-disable-next-line react-hooks/set-state-in-effect -- the default choice follows the dependency check result
             setSelectedMode("unlink_delete")
         } else {
             setSelectedMode("deactivate")

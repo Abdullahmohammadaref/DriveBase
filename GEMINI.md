@@ -5,6 +5,22 @@
 
 ---
 
+## 0. Current state: start here (hand-over note, 27 Nov 2026)
+
+Work from 25–27 Nov 2026 was done by Claude Code. Before changing anything, read in this order:
+
+1. [`.agents/artifacts/numbers-audit/NEXT-STEPS.md`](./.agents/artifacts/numbers-audit/NEXT-STEPS.md): status of every fix and decision, which branch holds it, and the owner's open "yes needed" items (1, 5, 6 and 9 still wait for the owner; do not build them without a yes). Section 5 lists server to-dos.
+2. [`.agents/artifacts/full-audit/REPORT.md`](./.agents/artifacts/full-audit/REPORT.md): full app check. A2–A6, B1–B6 and B8 are fixed on the branch `security-fixes`. B7 is left as is on purpose. A1 (how a sale is taxed) waits for the owner.
+3. [`.agents/artifacts/document-templates/plan.md`](./.agents/artifacts/document-templates/plan.md): plan for per-dealer documents (branch `document-templates`).
+
+Branches (none pushed; a push to `master` deploys to production):
+`master` → `numbers-audit-fixes` → `accounting-exports` → `approved-items` → { `dashboard-numbers`, `e-invoices` → `security-fixes` → `document-templates` }.
+The security fixes are committed on `security-fixes` (05f5b25) and the documents work on `document-templates` (3784240). On top of that, the branch `hardening` (28 Nov, uncommitted at the time of writing) holds: number clashes and SQLite timeout/WAL, tests before deploy, encrypted mobile.de password, strict PDF/A-3 e-invoices, removal of the old Django pages, and the frontend lint fixes. Check `git status` and ask the owner before committing or switching branches. Chat records for other agents: `.agents/claude-code_chats/`.
+
+Private files: `backend/manager/pdf_generators/*.py` changed locally (German document dates, a "Germany" invoice version, delivery-date rule); they go live only through the separate private repo.
+
+---
+
 ## 1. Project Identity & Domain Context
 
 **DriveBase** is a private, multi-tenant vehicle management platform custom-built for used-car dealerships in Germany. It replaces a legacy Microsoft Access application that the business ran for years.

@@ -172,10 +172,11 @@ export function VehicleExpensesEarningsCard({
                 })
             }
             resetForm()
-        } catch (err: any) {
+        } catch (err: unknown) {
+            const data = (err as { response?: { data?: { error?: unknown; detail?: unknown } } } | null)?.response?.data
             const msg =
-                err?.response?.data?.error ||
-                err?.response?.data?.detail ||
+                data?.error ||
+                data?.detail ||
                 (editingEntry ? "Failed to update entry" : "Failed to create entry")
             setFormError(typeof msg === "string" ? msg : JSON.stringify(msg))
         }
@@ -187,7 +188,7 @@ export function VehicleExpensesEarningsCard({
                 vehicleInternalId,
                 entryId,
             })
-        } catch (err: any) {
+        } catch (err: unknown) {
             console.error("Failed to delete entry:", err)
         }
     }

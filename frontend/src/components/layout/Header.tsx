@@ -21,7 +21,11 @@ export function Header({ sidebarCollapsed }: HeaderProps) {
     const { business_slug, locale } = useParams<{ business_slug: string; locale?: string }>()
     const [darkMode, setDarkMode] = useState(false)
     const [userMenuOpen, setUserMenuOpen] = useState(false)
-    const [uiScale, setUiScale] = useState<number>(0.9)
+    // Saved UI scale (default 90%), read once when the component starts
+    const [uiScale, setUiScale] = useState<number>(() => {
+        const storedScale = localStorage.getItem("ui-scale")
+        return storedScale ? parseFloat(storedScale) : 0.9
+    })
 
     // Determine current locale
     const currentLocale = (locale && (SUPPORTED_LOCALES as readonly string[]).includes(locale))
@@ -55,23 +59,21 @@ export function Header({ sidebarCollapsed }: HeaderProps) {
         document.documentElement.classList.toggle("dark", isDark)
         */
 
-        // Enforce light mode strictly:
-        setDarkMode(false)
+        // Enforce light mode strictly (darkMode already starts as false):
         document.documentElement.classList.remove("dark")
         localStorage.setItem("theme", "light")
 
         // Initialize UI scale (default 90%)
         const storedScale = localStorage.getItem("ui-scale")
         const scale = storedScale ? parseFloat(storedScale) : 0.9
-        setUiScale(scale)
-        ;(document.documentElement.style as any).zoom = ""
+        document.documentElement.style.removeProperty("zoom")
         document.documentElement.style.fontSize = `${16 * scale}px`
     }, [])
 
     const handleZoomIn = () => {
         const newScale = Math.min(Math.round((uiScale + 0.1) * 10) / 10, 3.0)
         setUiScale(newScale)
-        ;(document.documentElement.style as any).zoom = ""
+        document.documentElement.style.removeProperty("zoom")
         document.documentElement.style.fontSize = `${16 * newScale}px`
         localStorage.setItem("ui-scale", newScale.toString())
     }
@@ -79,7 +81,7 @@ export function Header({ sidebarCollapsed }: HeaderProps) {
     const handleZoomOut = () => {
         const newScale = Math.max(Math.round((uiScale - 0.1) * 10) / 10, 0.2)
         setUiScale(newScale)
-        ;(document.documentElement.style as any).zoom = ""
+        document.documentElement.style.removeProperty("zoom")
         document.documentElement.style.fontSize = `${16 * newScale}px`
         localStorage.setItem("ui-scale", newScale.toString())
     }

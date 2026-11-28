@@ -1,3 +1,4 @@
+import { apiErrorDetail } from "@/lib/api"
 import React, { useState, useEffect } from "react"
 import { useTranslation } from "react-i18next"
 import {
@@ -48,6 +49,7 @@ export interface FeatureCategory {
     features: { code: string; label: string }[]
 }
 
+// eslint-disable-next-line react-refresh/only-export-components -- kept next to its component/provider; only affects hot reload during development
 export const FEATURE_CATEGORIES_BY_CLASS: Record<string, FeatureCategory[]> = {
     Car: [
         {
@@ -231,6 +233,7 @@ export function MobileDeListingModal({
     // Populate form data once query loads
     useEffect(() => {
         if (listingData) {
+            // eslint-disable-next-line react-hooks/set-state-in-effect -- fill the form once the listing data loads
             setTransmission(listingData.transmission || "AUTOMATIC_GEAR")
             setCondition(listingData.condition || "USED")
             setHuDate(listingData.hu_date || "")
@@ -303,8 +306,8 @@ export function MobileDeListingModal({
                     })
                     refetch()
                 },
-                onError: (err: any) => {
-                    const msg = err.response?.data?.detail || t("mobileDe.publishFailed", "Failed to publish listing.")
+                onError: (err: unknown) => {
+                    const msg = apiErrorDetail(err, t("mobileDe.publishFailed", "Failed to publish listing."))
                     setFeedback({ type: "error", message: msg })
                 },
             }
@@ -322,8 +325,8 @@ export function MobileDeListingModal({
                 })
                 refetch()
             },
-            onError: (err: any) => {
-                const msg = err.response?.data?.detail || t("mobileDe.delistFailed", "Failed to delist vehicle.")
+            onError: (err: unknown) => {
+                const msg = apiErrorDetail(err, t("mobileDe.delistFailed", "Failed to delist vehicle."))
                 setFeedback({ type: "error", message: msg })
             },
         })
@@ -335,8 +338,8 @@ export function MobileDeListingModal({
         uploadImageMutation.mutate(
             { internalId: targetVehicleId, file },
             {
-                onError: (err: any) => {
-                    const msg = err.response?.data?.detail || t("mobileDe.imageUploadFailed", "Failed to upload image.")
+                onError: (err: unknown) => {
+                    const msg = apiErrorDetail(err, t("mobileDe.imageUploadFailed", "Failed to upload image."))
                     setFeedback({ type: "error", message: msg })
                 },
             }

@@ -1,5 +1,5 @@
 from django.contrib.auth.models import AbstractUser
-from django.db import models
+from django.db import IntegrityError, models, transaction
 from django.core.validators import RegexValidator
 from django.utils import timezone
 from datetime import datetime
@@ -10,6 +10,31 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 # from parler.models import TranslatableModel, TranslateFields   for translating fields with parler (not needed for now)
 from django.utils.translation import gettext_lazy as _
+
+
+def save_with_next_number(obj, save, *args, **kwargs):
+    """Save a NEW row and give it the next per-business internal_id (27 Nov 2026, full app check B9).
+
+    The highest number is read and the row is written inside one transaction. On SQLite that transaction
+    takes the write lock when it starts (settings: transaction_mode IMMEDIATE), so two saves at the same
+    moment wait for each other instead of picking the same number. If a clash still happens (for example
+    on another database later), the save is tried again with the next free number.
+    """
+    from django.db.models import Max
+
+    model = type(obj)
+    attempts = 5
+    for attempt in range(attempts):
+        try:
+            with transaction.atomic():
+                highest = model.objects.filter(business_id=obj.business_id).aggregate(m=Max('internal_id'))['m']
+                obj.internal_id = (highest or 0) + 1
+                save(*args, **kwargs)
+            return
+        except IntegrityError:
+            taken = model.objects.filter(business_id=obj.business_id, internal_id=obj.internal_id).exists()
+            if attempt == attempts - 1 or not taken:
+                raise
 
 
 # Create your models here.
@@ -118,7 +143,8 @@ class MobileDeSettings(models.Model):
     )
     seller_id = models.CharField(_('mobile.de Seller ID'), max_length=50, blank=True, null=True)
     api_username = models.CharField(_('API Username'), max_length=100, blank=True, null=True)
-    api_password = models.CharField(_('API Password'), max_length=255, blank=True, null=True)
+    # 27 Nov 2026: stored encrypted ("enc1:..."); read and write it through api_password_plain (secret_box.py)
+    api_password = models.CharField(_('API Password'), max_length=512, blank=True, null=True)
 
     last_connection_test = models.DateTimeField(blank=True, null=True)
     last_connection_status = models.CharField(max_length=20, blank=True, null=True)  # 'success' | 'failed'
@@ -128,6 +154,17 @@ class MobileDeSettings(models.Model):
     @property
     def is_configured(self):
         return bool(self.seller_id and self.api_username and self.api_password)
+
+    @property
+    def api_password_plain(self):
+        """The mobile.de password in plain text (decrypted when read; None if it cannot be read)."""
+        from .secret_box import decrypt
+        return decrypt(self.api_password)
+
+    @api_password_plain.setter
+    def api_password_plain(self, value):
+        from .secret_box import encrypt
+        self.api_password = encrypt(value) if value else value
 
     def __str__(self):
         return f"mobile.de settings for {self.business.name}"
@@ -283,11 +320,10 @@ class LegalEntity(models.Model):
         verbose_name_plural = _('Legal Entities')
 
     def save(self, *args, **kwargs):
-        # Auto-generate internal_id if not provided
-        if not self.internal_id:
-            if self.business:
-                last_entity = LegalEntity.objects.filter(business=self.business).order_by('-internal_id').first()
-                self.internal_id = (last_entity.internal_id + 1) if last_entity else 1
+        # Auto-generate internal_id if not provided (read and written together, see save_with_next_number)
+        if not self.internal_id and self.business_id:
+            save_with_next_number(self, super().save, *args, **kwargs)
+            return
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -1319,11 +1355,8 @@ class Vehicle(models.Model):
 
     def save(self, *args, **kwargs):
         # Auto-generate internal_id if not provided
-        if not self.internal_id:
-            if self.business:
-                # Get the highest internal_id for this business (ALL vehicles to avoid unique constraint violations)
-                last_vehicle = Vehicle.objects.filter(business=self.business).order_by('-internal_id').first()
-                self.internal_id = (last_vehicle.internal_id + 1) if last_vehicle else 1
+        # The number itself is given at the end, in save_with_next_number (ALL vehicles count, also inactive)
+        new_number_needed = not self.internal_id and bool(self.business_id)
 
         # Auto-generate invoice number if not provided
         # 27 Nov 2026 (user decided): a car gets its number as soon as it is created (was: on its
@@ -1353,7 +1386,10 @@ class Vehicle(models.Model):
                 import logging
                 logging.getLogger(__name__).warning(f"Failed to auto-delist vehicle {self.id} on mobile.de: {e}")
 
-        super().save(*args, **kwargs)
+        if new_number_needed:
+            save_with_next_number(self, super().save, *args, **kwargs)
+        else:
+            super().save(*args, **kwargs)
 
     def __str__(self):
         make_name = self.make.name if self.make else ""
@@ -1938,10 +1974,8 @@ class Transaction(models.Model):
 
     def save(self, *args, **kwargs):
         # Auto-generate internal_id if not provided
-        if not self.internal_id:
-            if self.business:
-                last_transaction = Transaction.objects.filter(business=self.business).order_by('-internal_id').first()
-                self.internal_id = (last_transaction.internal_id + 1) if last_transaction else 1
+        # The number itself is given at the end, in save_with_next_number
+        new_number_needed = not self.internal_id and bool(self.business_id)
 
         # =====================================================================
         # Auto-compute status based on mandatory fields
@@ -1971,7 +2005,10 @@ class Transaction(models.Model):
             elif not self.status:
                 self.status = 'confirmed'
 
-        super().save(*args, **kwargs)
+        if new_number_needed:
+            save_with_next_number(self, super().save, *args, **kwargs)
+        else:
+            super().save(*args, **kwargs)
 
     @property
     def method_display(self):
@@ -2435,7 +2472,8 @@ class DocumentTemplate(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.internal_id and self.business_id:
-            self.internal_id = _next_internal_id(DocumentTemplate, self.business)
+            save_with_next_number(self, super().save, *args, **kwargs)
+            return
         super().save(*args, **kwargs)
 
     @property
@@ -2511,7 +2549,8 @@ class DocumentField(models.Model):
     def save(self, *args, **kwargs):
         self.name = (self.name or '').strip()
         if not self.internal_id and self.business_id:
-            self.internal_id = _next_internal_id(DocumentField, self.business)
+            save_with_next_number(self, super().save, *args, **kwargs)
+            return
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -2540,7 +2579,8 @@ class DocumentButton(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.internal_id and self.business_id:
-            self.internal_id = _next_internal_id(DocumentButton, self.business)
+            save_with_next_number(self, super().save, *args, **kwargs)
+            return
         super().save(*args, **kwargs)
 
     def __str__(self):

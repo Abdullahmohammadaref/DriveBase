@@ -3,7 +3,6 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { execSync } from 'child_process';
 import { fileURLToPath } from 'url';
-import { AuthPage } from './pages/AuthPage';
 import { VehiclesPage } from './pages/VehiclesPage';
 import { TransactionsPage } from './pages/TransactionsPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -30,7 +29,6 @@ test.describe('DriveBase Dealership 14-Day Operational Lifecycle Suite', () => {
     test.use({ storageState: path.resolve(__dirname, '../.auth/manager_session.json') });
     test.describe.configure({ mode: 'serial' });
 
-    let authPage: AuthPage;
     let vehiclesPage: VehiclesPage;
     let transactionsPage: TransactionsPage;
     let settingsPage: SettingsPage;
@@ -42,7 +40,6 @@ test.describe('DriveBase Dealership 14-Day Operational Lifecycle Suite', () => {
     });
 
     test.beforeEach(async ({ page }) => {
-        authPage = new AuthPage(page);
         vehiclesPage = new VehiclesPage(page);
         transactionsPage = new TransactionsPage(page);
         settingsPage = new SettingsPage(page);
@@ -285,7 +282,7 @@ test.describe('DriveBase Dealership 14-Day Operational Lifecycle Suite', () => {
         if (await countryTrigger.isVisible()) {
             await countryTrigger.click();
             await page.waitForTimeout(200);
-            let popper = page.locator('[data-slot="popover-content"]:visible, [data-radix-popper-content-wrapper]:visible').last();
+            const popper = page.locator('[data-slot="popover-content"]:visible, [data-radix-popper-content-wrapper]:visible').last();
             await popper.locator('div.overflow-y-auto button, button[role="option"]').first().click();
             await page.waitForTimeout(200);
         }
@@ -295,7 +292,7 @@ test.describe('DriveBase Dealership 14-Day Operational Lifecycle Suite', () => {
         if (await cityTrigger.isVisible()) {
             await cityTrigger.click();
             await page.waitForTimeout(200);
-            let popper = page.locator('[data-slot="popover-content"]:visible, [data-radix-popper-content-wrapper]:visible').last();
+            const popper = page.locator('[data-slot="popover-content"]:visible, [data-radix-popper-content-wrapper]:visible').last();
             await popper.locator('div.overflow-y-auto button, button[role="option"]').first().click();
             await page.waitForTimeout(200);
         }
@@ -526,7 +523,7 @@ test.describe('DriveBase Dealership 14-Day Operational Lifecycle Suite', () => {
         if (await bCountryTrigger.isVisible()) {
             await bCountryTrigger.click();
             await page.waitForTimeout(200);
-            let popper = page.locator('[data-slot="popover-content"]:visible, [data-radix-popper-content-wrapper]:visible').last();
+            const popper = page.locator('[data-slot="popover-content"]:visible, [data-radix-popper-content-wrapper]:visible').last();
             await popper.locator('div.overflow-y-auto button, button[role="option"]').first().click();
             await page.waitForTimeout(200);
         }
@@ -536,7 +533,7 @@ test.describe('DriveBase Dealership 14-Day Operational Lifecycle Suite', () => {
         if (await bCityTrigger.isVisible()) {
             await bCityTrigger.click();
             await page.waitForTimeout(200);
-            let popper = page.locator('[data-slot="popover-content"]:visible, [data-radix-popper-content-wrapper]:visible').last();
+            const popper = page.locator('[data-slot="popover-content"]:visible, [data-radix-popper-content-wrapper]:visible').last();
             await popper.locator('div.overflow-y-auto button, button[role="option"]').first().click();
             await page.waitForTimeout(200);
         }

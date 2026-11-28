@@ -8,6 +8,9 @@ Provides a BaseTestCase with pre-built test data:
 - Sample vehicles and transactions
 """
 
+import importlib.util
+import unittest
+
 from django.test import TestCase, Client
 from django.contrib.auth import get_user_model
 from decimal import Decimal
@@ -22,6 +25,20 @@ from manager.models import (
 )
 
 User = get_user_model()
+
+
+def _private_pdfs_present():
+    try:
+        return all(importlib.util.find_spec(f'manager.pdf_generators.{name}') is not None
+                   for name in ('vehicle_pdfs', 'transaction_pdfs'))
+    except ModuleNotFoundError:
+        return False
+
+
+# 27 Nov 2026: the PDF generators are confidential and not in the public repo, so GitHub Actions has no copy.
+# Tests that draw those PDFs are skipped there and still run on a machine that has the files.
+needs_private_pdfs = unittest.skipUnless(
+    _private_pdfs_present(), "needs the private PDF files (backend/manager/pdf_generators), not in the public repo")
 
 
 class BaseTestCase(TestCase):

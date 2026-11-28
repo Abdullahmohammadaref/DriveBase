@@ -1250,7 +1250,7 @@ class MobileDeClient(BaseMobileDeService):
         self.base_url = 'https://services-sandbox.mobile.de' if use_sandbox else 'https://services.mobile.de'
         self.seller_id = self.settings.seller_id
         self.username = self.settings.api_username
-        self.password = self.settings.api_password
+        self.password = self.settings.api_password_plain  # decrypted (stored encrypted since 27 Nov 2026)
 
     def _get_headers(self, with_idempotency: bool = False) -> Dict[str, str]:
         auth_str = f"{self.username}:{self.password}"
