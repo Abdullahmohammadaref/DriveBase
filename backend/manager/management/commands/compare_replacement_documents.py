@@ -21,6 +21,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.test import RequestFactory
 from django.utils import timezone
 
+from manager import pdfa
 from manager.documents import code_kind, service
 from manager.documents.service import DocumentError
 from manager.documents.values import situation_for
@@ -79,31 +80,57 @@ class Command(BaseCommand):
                  f"{len(pairs)} documents, {len(cars)} cars, {options['dpi']} dpi. Old on the left, new on the right.",
                  "", "| Document | Car | Pages old / new | Dots that differ per page | Pictures |", "|---|---|---|---|---|"]
 
+        has_pdfa_fonts = pdfa.fonts_available()
         with tempfile.TemporaryDirectory() as workdir:
             for template in pairs:
                 old = template.replaces
                 doc = code_kind.REGISTRY.get(old.code_key or '')
-                region = 'eu' if doc and doc.needs_region else None
+                if template.kind == 'brand_kit_invoice':
+                    regions = ('germany', 'eu', 'outside_eu')
+                elif doc and doc.needs_region:
+                    regions = ('eu', 'outside_eu')
+                else:
+                    regions = (None,)
                 for car in cars:
-                    situation = situation_for(car, template.side, region)
-                    try:
-                        old_pdf, _ = service.render(request, car, old, situation)
-                        new_pdf, _ = service.render(request, car, template, situation)
-                    except DocumentError as exc:
-                        lines.append(f"| {template.name} | {car.internal_id} | - | could not be made: {exc.code} | |")
-                        continue
-                    old_pages = _pages(old_pdf, options['dpi'], renderer, workdir, 'old')
-                    new_pages = _pages(new_pdf, options['dpi'], renderer, workdir, 'new')
-                    shares, files = [], []
-                    for number, (a, b) in enumerate(zip(old_pages, new_pages), start=1):
-                        shares.append(f"p{number}: {_difference_share(a, b):.1f} %")
-                        name = f"{template.internal_id}_car{car.internal_id}_p{number}.png"
-                        _side_by_side(a, b).save(out_dir / name)
-                        files.append(name)
-                    lines.append(f"| {template.name} (replaces {old.name}) | {car.internal_id} | "
-                                 f"{len(old_pages)} / {len(new_pages)} | {', '.join(shares) or '-'} | "
-                                 f"{', '.join(files)} |")
-                self.stdout.write(f"  {template.name}: compared on {len(cars)} cars")
+                    for region in regions:
+                        situation = situation_for(car, template.side, region)
+                        label = f"{template.name} [{region}]" if region else template.name
+                        try:
+                            old_pdf, _ = service.render(request, car, old, situation)
+                            new_pdf, _ = service.render(request, car, template, situation)
+                            pdfa_note = ''
+                            if template.kind == 'brand_kit_invoice' and has_pdfa_fonts:
+                                strict_pdf, _ = service.render(
+                                    request, car, template, situation, for_einvoice=True
+                                )
+                                issues = [
+                                    item for item in pdfa.check(strict_pdf)
+                                    if item not in ('no_output_intent', 'no_pdfa3_marker')
+                                ]
+                                pdfa_note = ' (PDF/A-3 fonts OK)' if not issues else f' (PDF/A issues: {issues})'
+                        except DocumentError as exc:
+                            lines.append(f"| {label} | {car.internal_id} | - | could not be made: {exc.code} | |")
+                            continue
+                        old_pages = _pages(old_pdf, options['dpi'], renderer, workdir, 'old')
+                        new_pages = _pages(new_pdf, options['dpi'], renderer, workdir, 'new')
+                        shares, files = [], []
+                        reg_slug = f"_{region}" if region else ""
+                        for number, (a, b) in enumerate(zip(old_pages, new_pages), start=1):
+                            shares.append(f"p{number}: {_difference_share(a, b):.1f} %")
+                            name = f"{template.internal_id}_car{car.internal_id}{reg_slug}_p{number}.png"
+                            _side_by_side(a, b).save(out_dir / name)
+                            files.append(name)
+                        page_note = f"{len(old_pages)} / {len(new_pages)}"
+                        if len(old_pages) != len(new_pages):
+                            page_note += " (MISMATCH)"
+                        desc = f"{label} (replaces {old.name})"
+                        if template.kind == 'brand_kit_invoice':
+                            desc = f"{label} Brand-Kit layout (replaces {old.name}){pdfa_note}"
+                        lines.append(
+                            f"| {desc} | {car.internal_id} | {page_note} | "
+                            f"{', '.join(shares) or '-'} | {', '.join(files)} |"
+                        )
+                self.stdout.write(f"  {template.name}: compared on {len(cars)} cars ({len(regions)} region(s))")
 
         (out_dir / 'report.md').write_text("\n".join(lines) + "\n", encoding='utf-8')
         self.stdout.write(self.style.SUCCESS(f"Report: {out_dir / 'report.md'}"))

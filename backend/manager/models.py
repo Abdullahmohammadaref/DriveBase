@@ -2405,6 +2405,8 @@ class DocumentTemplate(models.Model):
         ('code', _('Code (built-in generator)')),
         # Phase 4: a Word file with {{placeholders}} and {{wenn ...}} paragraphs, turned into a PDF
         ('docx', _('Word file')),
+        # Shared ReportLab Brand-Kit + PDF/A-3 invoice engine
+        ('brand_kit_invoice', _('Brand-Kit invoice')),
     ]
     PARTY_CHOICES = [
         ('individual', _('Private person')),
@@ -2448,6 +2450,13 @@ class DocumentTemplate(models.Model):
     replaces = models.ForeignKey(
         'self', on_delete=models.SET_NULL, null=True, blank=True, related_name='replaced_by',
         verbose_name=_('replaces'),
+    )
+    legal_attestation_accepted_at = models.DateTimeField(
+        _('legal attestation accepted at'), null=True, blank=True,
+    )
+    legal_attestation_by = models.ForeignKey(
+        'User', on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+        verbose_name=_('legal attestation accepted by'),
     )
     created_at = models.DateTimeField(_('created at'), auto_now_add=True)
     updated_at = models.DateTimeField(_('updated at'), auto_now=True)
@@ -2661,3 +2670,28 @@ class SavedDocument(models.Model):
 
     def __str__(self):
         return f"{self.template.name} – {self.vehicle}"
+
+
+class DocumentBrandKit(models.Model):
+    """Per-business branding and stationery configuration for the shared Brand-Kit invoice engine."""
+    business = models.OneToOneField(
+        Business, on_delete=models.CASCADE, related_name='document_brand_kit', verbose_name=_('business'),
+    )
+    accent_color = models.CharField(_('accent color'), max_length=7, default='#1E293B')
+    footer_text = models.TextField(_('footer text'), blank=True, default='')
+    letterhead_file = models.BinaryField(_('letterhead file'), null=True, blank=True)
+    letterhead_file_name = models.CharField(_('letterhead file name'), max_length=255, blank=True, default='')
+    letterhead_mime = models.CharField(_('letterhead MIME type'), max_length=50, blank=True, default='')
+    letterhead_sha256 = models.CharField(_('letterhead SHA-256'), max_length=64, blank=True, default='')
+    use_physical_stationery = models.BooleanField(_('printing on physical stationery'), default=False)
+    updated_at = models.DateTimeField(_('updated at'), auto_now=True)
+    updated_by = models.ForeignKey(
+        'User', on_delete=models.SET_NULL, null=True, blank=True, related_name='+', verbose_name=_('updated by'),
+    )
+
+    class Meta:
+        verbose_name = _('document brand kit')
+        verbose_name_plural = _('document brand kits')
+
+    def __str__(self):
+        return f"{self.business} Brand Kit"

@@ -30,11 +30,13 @@ function FieldExtras({
 }) {
     const { t } = useTranslation()
     if (!source) return <span className="text-muted-foreground">—</span>
-    if (source.kind === "fixed") {
+    if (source.kind === "fixed" || source.kind === "template") {
         return (
             <textarea rows={2} className={`${inputClass} h-auto py-1.5`} value={value.fixed_text}
-                placeholder={t("documents.setup.fixedTextPlaceholder", "e.g. Gerichtsstand ist Berlin.")}
-                aria-label={t("documents.sources.fixed.text", "Fixed text")}
+                placeholder={source.kind === "template"
+                    ? t("documents.setup.templatePlaceholder", "e.g. {{dealer.city}}, {{sale.date}}")
+                    : t("documents.setup.fixedTextPlaceholder", "e.g. Gerichtsstand ist Berlin.")}
+                aria-label={t(`documents.sources.${source.key}`, source.key)}
                 onChange={(e) => onChange({ fixed_text: e.target.value })} />
         )
     }
@@ -112,7 +114,7 @@ function FieldRow({
             </td>
             <td className="px-2 py-1.5 w-[26%]">
                 <SourceSelect sources={sources} value={value.source} ariaLabel={t("documents.setup.linkedTo", "Linked to")}
-                    onChange={(next) => setValue((v) => ({ ...v, source: next, format: "", case_texts: {}, fixed_text: next === "fixed.text" ? v.fixed_text : "" }))} />
+                    onChange={(next) => setValue((v) => ({ ...v, source: next, format: "", case_texts: {}, fixed_text: (next === "fixed.text" || next === "fixed.template") ? v.fixed_text : "" }))} />
             </td>
             <td className="px-2 py-1.5">
                 <FieldExtras value={value} source={source} onChange={(patch) => setValue((v) => ({ ...v, ...patch }))} />

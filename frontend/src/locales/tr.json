@@ -470,6 +470,24 @@
         "vehiclePhoto": "Araç fotoğrafı"
     },
     "documents": {
+        "brandKit": {
+            "title": "Fatura Marka Kiti",
+            "intro": "Ortak Brand-Kit faturanızı biçimlendirir (renkler, alt bilgi ve isteğe bağlı antetli kağıt). Vergi oranları ve ZUGFeRD e-fatura verileri her zaman otomatik olarak eşleşir.",
+            "accentColor": "Vurgu rengi",
+            "footerText": "Özel alt bilgi satırları (isteğe bağlı)",
+            "footerPlaceholder": "İşletme adresinizi, vergi numaralarınızı ve banka bilgilerinizi otomatik kullanmak için boş bırakın.",
+            "physicalStationery": "Önceden basılmış fiziksel antetli kağıda yazdırılıyor",
+            "physicalStationeryHint": "Normal fatura çıktılarında üst logoyu ve alt bilgiyi gizler; ZUGFeRD e-faturaları yine tam satıcı bilgilerini içerir.",
+            "letterhead": "Dijital antetli kağıt (PDF, PNG veya JPEG, maks. 5 MB)",
+            "letterheadHint": "Brand-Kit fatura sayfalarının arkasında kullanılır. Resim antetli kağıtlar (PNG/JPEG) sıkı ZUGFeRD e-faturalarda da çalışır.",
+            "noLetterhead": "Henüz özel antetli kağıt yüklenmedi.",
+            "uploadLetterhead": "Antetli kağıt yükle",
+            "letterheadUploaded": "Antetli kağıt yüklendi.",
+            "letterheadRemoved": "Antetli kağıt kaldırıldı."
+        },
+        "promptFields": {
+            "heading": "Bu belgeler için ek bilgiler (isteğe bağlı)"
+        },
         "countries": {
             "title": "Aracın gittiği yer, ülkeye göre",
             "intro": "Belgeler penceresi cevabı alıcının ülkesinden önerir. İşaretlenmemiş ülkeler adlarından tahmin edilir.",
@@ -515,6 +533,10 @@
         },
         "setup": {
             "kind": "Tür",
+            "kindHint": "PDF formu kendi avukat sözleşmeleriniz için en iyisidir (sabit düzen). Word koşullu metin blokları için en iyisidir.",
+            "recommended": "önerilen",
+            "legalAttestation": "Bu işletmenin bu şablonu kullanma hakkına sahip olduğunu ve yasal metnini doğruladığını onaylıyorum.",
+            "templatePlaceholder": "örn. {{dealer.city}}, {{sale.date}}",
             "wordFile": "Word dosyası",
             "wordHint": "En fazla 10 MB bir .docx dosyası. Değerin geleceği yere {{open}}alan adı{{close}} yazın. {{open}}wenn alan adı{{close}} satırı ile {{open}}ende{{close}} satırı arasındaki paragraflar yalnızca alan evet ise (veya boş değilse) görünür; {{open}}sonst{{close}} diğer durumu başlatır.",
             "uploadWord": "Word dosyası yükle",
@@ -642,7 +664,12 @@
             "pdf_failed": "PDF oluşturulamadı.",
             "no_saved_copy": "Kayıtlı orijinal yok.",
             "choose_version": "Lütfen seçin: kayıtlı orijinal veya yeni sürüm.",
-            "cannot_activate": "Belge henüz etkinleştirilemiyor."
+            "cannot_activate": "Belge henüz etkinleştirilemiyor.",
+            "attestation_required": "Etkinleştirmeden önce lütfen şablon sahipliğini ve yasal metnin kontrol edildiğini onaylayın.",
+            "external_links": "Gömülü nesneler veya harici bağlantılar içeren Word dosyaları kabul edilmez.",
+            "bad_color": "Lütfen geçerli bir 6 haneli hex renk girin (örn. #1E293B).",
+            "bad_letterhead_type": "Antetli kağıt olarak yalnızca PDF, PNG veya JPEG dosyaları kabul edilir.",
+            "bad_prompts": "Geçersiz ek bilgi girişi."
         },
         "cases": {
             "normal": "Normal KDV",
@@ -657,9 +684,15 @@
         "formats": {
             "short": "27.11.2026",
             "long": "27. November 2026",
+            "en_long": "November 27, 2026",
             "month_year": "11/2026",
             "grouped": "86.500",
-            "plain": "86500"
+            "plain": "86500",
+            "decimal": "19.00",
+            "lower": "küçük harf",
+            "capitalized": "Baş harf büyük",
+            "dashed_lower": "--- küçük harf ---",
+            "dashed_capitalized": "--- Baş harf büyük ---"
         },
         "side": {
             "buy": "Alış",
@@ -673,6 +706,7 @@
         "kind": {
             "docx": "Word dosyası",
             "pdf_form": "PDF formu",
+            "brand_kit_invoice": "Brand-Kit faturası",
             "code": "Yerleşik"
         },
         "conditions": {
@@ -689,7 +723,8 @@
             "print": "Baskı",
             "flag": "Evet/Hayır",
             "case": "Duruma göre metin",
-            "fixed": "Sabit metin"
+            "fixed": "Sabit metin",
+            "prompt": "Yazdırırken sor"
         },
         "region": {
             "germany": "Almanya",
@@ -726,7 +761,10 @@
                 "bank_name": "Bayi: Banka adı",
                 "iban": "Bayi: IBAN",
                 "bic": "Bayi: BIC",
-                "logo": "Bayi: Logo"
+                "logo": "Bayi: Logo",
+                "headquarters_city": "Bayi: Merkez şehir",
+                "eori_number": "Bayi: EORI numarası",
+                "short_name": "Bayi: Kısa ad"
             },
             "buyer": {
                 "name": "Alıcı: Ad",
@@ -790,6 +828,9 @@
                 "vat_rate": "Satış: KDV oranı",
                 "price_in_words": "Satış: Yazıyla fiyat",
                 "cents": "Satış: Kuruş",
+                "delivery_or_sale_date": "Satış: Teslim veya satış tarihi",
+                "price_net_full": "Satış: Tam net fiyat",
+                "vat_full": "Satış: Tam KDV tutarı",
                 "invoice_number": "Satış: Fatura numarası"
             },
             "print": {
@@ -800,6 +841,7 @@
             },
             "flag": {
                 "buyer_is_company": "Evet/Hayır: Alıcı bir firma",
+                "buyer_has_vat_id_line": "Evet/Hayır: Alıcının KDV satırı var",
                 "seller_is_company": "Evet/Hayır: Satıcı bir firma",
                 "buy_had_vat": "Evet/Hayır: KDV ile alındı",
                 "tax_normal": "Evet/Hayır: Normal KDV",
@@ -815,7 +857,13 @@
                 "party": "Duruma göre metin: şahıs veya firmaya göre"
             },
             "fixed": {
-                "text": "Sabit metin"
+                "text": "Sabit metin",
+                "template": "{{yer tutuculu}} şablon metni"
+            },
+            "prompt": {
+                "text": "Yazdırırken sor: Özel metin",
+                "date": "Yazdırırken sor: Özel tarih",
+                "bool": "Yazdırırken sor: Onay kutusu"
             }
         }
     }

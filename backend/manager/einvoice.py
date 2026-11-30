@@ -338,9 +338,16 @@ def with_draft_mark(pdf_bytes):
 
 def _attach(pdf_bytes, xml_bytes):
     """27 Nov 2026: adds the sRGB colour profile first (strict PDF/A-3), then the XML and the PDF/A-3 marker."""
+    import logging
     from drafthorse.pdf import attach_xml
-    from .pdfa import add_srgb_output_intent
-    return attach_xml(add_srgb_output_intent(pdf_bytes), xml_bytes)
+    from .pdfa import add_srgb_output_intent, check as pdfa_check, fonts_available
+
+    result = attach_xml(add_srgb_output_intent(pdf_bytes), xml_bytes)
+    if fonts_available():
+        problems = pdfa_check(result)
+        if problems:
+            logging.getLogger(__name__).warning("E-invoice PDF/A-3 check reported: %s", problems)
+    return result
 
 
 def _invoice_pdf_strict(request, vehicle, number):

@@ -325,9 +325,15 @@ class UploadTests(DocumentsBase):
         res = self.client.post("/api/document-fields", data=json.dumps(
             {'name': 'Kennzeichen', 'source': 'car.license_plate'}), content_type='application/json')
         self.assertEqual(res.status_code, 201)
+        # Without legal attestation, pdf_form activation is refused
         res = self.client.post(f"{self.url}/activate")
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.json()['detail'], 'attestation_required')
+        res = self.client.post(f"{self.url}/activate", data=json.dumps({'accepted_legal_attestation': True}),
+                               content_type='application/json')
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json()['status'], 'active')
+        self.assertIsNotNone(res.json()['legal_attestation_accepted_at'])
 
     def test_scripts_are_removed(self):
         writer = pypdf.PdfWriter(clone_from=pypdf.PdfReader(io.BytesIO(make_form([text_box('A', 700)]))))
@@ -347,7 +353,8 @@ class UploadTests(DocumentsBase):
     def test_rollback_and_new_upload_returns_to_draft(self):
         DocumentField.objects.create(business=self.business_a, name='A', source='buyer.name')
         self.post_file(make_form([text_box('A', 700)]))
-        self.client.post(f"{self.url}/activate")
+        self.client.post(f"{self.url}/activate", data=json.dumps({'accepted_legal_attestation': True}),
+                         content_type='application/json')
         self.post_file(make_form([text_box('A', 600)]))
         self.template.refresh_from_db()
         self.assertEqual(self.template.status, 'draft')
@@ -364,7 +371,10 @@ class UploadTests(DocumentsBase):
         self.assertEqual(self.client.get("/api/document-templates").status_code, 200)
         DocumentField.objects.create(business=self.business_a, name='A', source='buyer.name')
         self.assertEqual(self.post_file(make_form([text_box('A', 700)])).status_code, 200)
-        self.assertEqual(self.client.post(f"{self.url}/activate").status_code, 200)
+        self.assertEqual(self.client.post(
+            f"{self.url}/activate", data=json.dumps({'accepted_legal_attestation': True}),
+            content_type='application/json',
+        ).status_code, 200)
         res = self.client.post("/api/document-templates", data=json.dumps({'name': 'Rechnung', 'side': 'sale'}),
                                content_type='application/json')
         self.assertEqual(res.status_code, 201)

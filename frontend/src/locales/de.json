@@ -1619,6 +1619,24 @@
         "noFileFound": "Kein Export im Ordner"
     },
     "documents": {
+        "brandKit": {
+            "title": "Rechnungs-Briefpapier (Brand Kit)",
+            "intro": "Gestaltet Ihre gemeinsame Rechnungs-Vorlage (Farbe, Fußzeile und optionales Briefpapier). Steuersätze und ZUGFeRD-E-Rechnungsdaten stimmen immer automatisch.",
+            "accentColor": "Akzentfarbe",
+            "footerText": "Eigene Fußzeilen (optional)",
+            "footerPlaceholder": "Leer lassen, um automatisch Ihre Firmenadresse, Steuernummern und Bankdaten zu verwenden.",
+            "physicalStationery": "Druck auf vorgedrucktem Firmenpapier",
+            "physicalStationeryHint": "Blendet Kopfbereich und Fußzeile beim normalen Rechnungsdruck aus; ZUGFeRD-E-Rechnungen enthalten weiterhin alle Pflichtangaben.",
+            "letterhead": "Digitales Briefpapier (PDF, PNG oder JPEG, max. 5 MB)",
+            "letterheadHint": "Wird hinter Ihrer Brand-Kit-Rechnung angezeigt. Bild-Briefpapier (PNG/JPEG) funktioniert auch bei strengen ZUGFeRD-E-Rechnungen.",
+            "noLetterhead": "Noch kein eigenes Briefpapier hochgeladen.",
+            "uploadLetterhead": "Briefpapier hochladen",
+            "letterheadUploaded": "Briefpapier hochgeladen.",
+            "letterheadRemoved": "Briefpapier entfernt."
+        },
+        "promptFields": {
+            "heading": "Zusatzangaben für diese Dokumente (optional)"
+        },
         "countries": {
             "title": "Wohin das Fahrzeug geht, nach Land",
             "intro": "Das Dokumente-Fenster schlägt die Antwort aus dem Land des Käufers vor. Länder ohne Einstellung werden nach ihrem Namen erraten.",
@@ -1664,6 +1682,10 @@
         },
         "setup": {
             "kind": "Art",
+            "kindHint": "PDF-Formular eignet sich am besten für eigene Anwaltsverträge (festes Layout). Word eignet sich für Textblöcke mit Bedingungen.",
+            "recommended": "empfohlen",
+            "legalAttestation": "Ich bestätige, dass dieser Betrieb diese Vorlage verwenden darf und ihren rechtlichen Wortlaut geprüft hat.",
+            "templatePlaceholder": "z. B. {{dealer.city}}, {{sale.date}}",
             "wordFile": "Word-Datei",
             "wordHint": "Eine .docx-Datei, höchstens 10 MB. Schreiben Sie {{open}}Feldname{{close}}, wo ein Wert stehen soll. Absätze zwischen einer Zeile {{open}}wenn Feldname{{close}} und einer Zeile {{open}}ende{{close}} erscheinen nur, wenn das Feld Ja ist (oder nicht leer); {{open}}sonst{{close}} beginnt den anderen Fall.",
             "uploadWord": "Word-Datei hochladen",
@@ -1791,7 +1813,12 @@
             "pdf_failed": "PDF konnte nicht erstellt werden.",
             "no_saved_copy": "Es gibt kein gespeichertes Original.",
             "choose_version": "Bitte wählen: gespeichertes Original oder neue Fassung.",
-            "cannot_activate": "Das Dokument kann noch nicht aktiviert werden."
+            "cannot_activate": "Das Dokument kann noch nicht aktiviert werden.",
+            "attestation_required": "Bitte bestätigen Sie vor dem Aktivieren, dass Sie diese Vorlage nutzen dürfen und geprüft haben.",
+            "external_links": "Word-Dateien mit eingebetteten Objekten oder externen Links werden nicht angenommen.",
+            "bad_color": "Bitte eine gültige 6-stellige Hex-Farbe eingeben (z. B. #1E293B).",
+            "bad_letterhead_type": "Als Briefpapier werden nur PDF-, PNG- oder JPEG-Dateien akzeptiert.",
+            "bad_prompts": "Ungültige Zusatzangaben."
         },
         "cases": {
             "normal": "Normale MwSt.",
@@ -1806,9 +1833,15 @@
         "formats": {
             "short": "27.11.2026",
             "long": "27. November 2026",
+            "en_long": "November 27, 2026",
             "month_year": "11/2026",
             "grouped": "86.500",
-            "plain": "86500"
+            "plain": "86500",
+            "decimal": "19.00",
+            "lower": "kleingeschrieben",
+            "capitalized": "Groß am Anfang",
+            "dashed_lower": "--- kleingeschrieben ---",
+            "dashed_capitalized": "--- Groß am Anfang ---"
         },
         "side": {
             "buy": "Ankauf",
@@ -1822,6 +1855,7 @@
         "kind": {
             "docx": "Word-Datei",
             "pdf_form": "PDF-Formular",
+            "brand_kit_invoice": "Brand-Kit-Rechnung",
             "code": "Eingebaut"
         },
         "conditions": {
@@ -1838,7 +1872,8 @@
             "print": "Druck",
             "flag": "Ja/Nein",
             "case": "Text nach Fall",
-            "fixed": "Fester Text"
+            "fixed": "Fester Text",
+            "prompt": "Beim Drucken abfragen"
         },
         "region": {
             "germany": "Deutschland",
@@ -1875,7 +1910,10 @@
                 "bank_name": "Firma: Bank",
                 "iban": "Firma: IBAN",
                 "bic": "Firma: BIC",
-                "logo": "Firma: Logo"
+                "logo": "Firma: Logo",
+                "headquarters_city": "Firma: Hauptsitz (Stadt)",
+                "eori_number": "Firma: EORI-Nummer",
+                "short_name": "Firma: Kurzname"
             },
             "buyer": {
                 "name": "Käufer: Name",
@@ -1939,6 +1977,9 @@
                 "vat_rate": "Verkauf: MwSt.-Satz",
                 "price_in_words": "Verkauf: Preis in Worten",
                 "cents": "Verkauf: Cent",
+                "delivery_or_sale_date": "Verkauf: Liefer- oder Verkaufsdatum",
+                "price_net_full": "Verkauf: Voller Nettobetrag",
+                "vat_full": "Verkauf: Volle MwSt.",
                 "invoice_number": "Verkauf: Rechnungsnummer"
             },
             "print": {
@@ -1949,6 +1990,7 @@
             },
             "flag": {
                 "buyer_is_company": "Ja/Nein: Käufer ist Firma",
+                "buyer_has_vat_id_line": "Ja/Nein: Käufer hat USt-IdNr.-Zeile",
                 "seller_is_company": "Ja/Nein: Verkäufer ist Firma",
                 "buy_had_vat": "Ja/Nein: Ankauf mit MwSt.",
                 "tax_normal": "Ja/Nein: Normale MwSt.",
@@ -1964,7 +2006,13 @@
                 "party": "Text nach Fall: nach Privat oder Firma"
             },
             "fixed": {
-                "text": "Fester Text"
+                "text": "Fester Text",
+                "template": "Vorlagentext mit {{Platzhaltern}}"
+            },
+            "prompt": {
+                "text": "Beim Drucken abfragen: Freier Text",
+                "date": "Beim Drucken abfragen: Datum",
+                "bool": "Beim Drucken abfragen: Ankreuzfeld"
             }
         }
     }

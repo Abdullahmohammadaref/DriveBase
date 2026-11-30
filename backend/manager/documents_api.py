@@ -13,6 +13,7 @@ Who may do what:
   (Phase 3, 27 Nov 2026: switched on; managers set up their own business's documents in the
   business settings page.)
 """
+import json
 from datetime import datetime
 from typing import Dict, List, Literal, Optional
 
@@ -24,10 +25,12 @@ from ninja.errors import HttpError
 from ninja.files import UploadedFile
 from ninja.security import django_auth
 
-from .documents import code_kind, pdf_forms, regions, service
+from .documents import brand_kit_invoice, code_kind, pdf_forms, regions, service
 from .documents.service import DocumentError, PreviewOptions
 from .documents.values import CASES, SOURCES_BY_KEY, situation_for, sources_payload
-from .models import DocumentButton, DocumentButtonItem, DocumentField, DocumentTemplate, Vehicle
+from .models import (
+    DocumentBrandKit, DocumentButton, DocumentButtonItem, DocumentField, DocumentTemplate, Vehicle,
+)
 from .permissions import is_manager
 from .transaction_api import log_activity
 
@@ -48,7 +51,7 @@ TaxCase = Literal['normal', 'margin', 'none']
 class TemplateIn(Schema):
     name: str = Field(..., min_length=1, max_length=200)
     side: Side = 'sale'
-    kind: Literal['pdf_form', 'code', 'docx'] = 'pdf_form'
+    kind: Literal['pdf_form', 'code', 'docx', 'brand_kit_invoice'] = 'pdf_form'
     code_key: Optional[str] = None
     # Phase 4: the built-in document this one replaces (administrator only; ignored for others)
     replaces_id: Optional[int] = None
@@ -61,6 +64,22 @@ class TemplateIn(Schema):
     is_invoice: bool = False
     keep_saved_copy: bool = False
     status: Optional[Literal['draft', 'inactive']] = None
+
+
+class BrandKitIn(Schema):
+    accent_color: str = '#1E293B'
+    footer_text: str = Field('', max_length=2000)
+    use_physical_stationery: bool = False
+
+
+class BrandKitOut(Schema):
+    accent_color: str
+    footer_text: str
+    use_physical_stationery: bool
+    has_letterhead: bool
+    letterhead_file_name: str
+    letterhead_mime: str
+    updated_at: Optional[datetime] = None
 
 
 class FileOut(Schema):
@@ -93,6 +112,7 @@ class TemplateOut(Schema):
     saved_copies: int = 0
     replaces_id: Optional[int] = None
     replaces_name: Optional[str] = None
+    legal_attestation_accepted_at: Optional[datetime] = None
     placed_boxes: List[dict] = []
 
 
@@ -230,6 +250,7 @@ def _template_out(template):
         "saved_copies": template.saved_copies.count(),
         "replaces_id": template.replaces.internal_id if template.replaces_id else None,
         "replaces_name": template.replaces.name if template.replaces_id else None,
+        "legal_attestation_accepted_at": template.legal_attestation_accepted_at,
         "placed_boxes": list(template.current_file.placed_boxes or [])
         if template.kind == 'pdf_form' and template.current_file else [],
     }
@@ -266,8 +287,34 @@ def _check_template_payload(request, payload, template=None):
             raise HttpError(400, "unknown_code")
     if template and template.kind != payload.kind:
         raise HttpError(400, "kind_cannot_change")
-    if payload.is_invoice and payload.side != 'sale':
+    if (payload.is_invoice or payload.kind == 'brand_kit_invoice') and payload.side != 'sale':
         raise HttpError(400, "invoice_not_sale")
+
+
+def _parse_prompts(raw):
+    if not raw:
+        return None
+    if len(raw) > 32768:
+        raise HttpError(400, "bad_prompts")
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        raise HttpError(400, "bad_prompts")
+    if not isinstance(data, dict):
+        raise HttpError(400, "bad_prompts")
+    return {str(k): v for k, v in data.items() if isinstance(v, (str, bool, int, float)) or v is None}
+
+
+def _brand_kit_out(kit):
+    return {
+        "accent_color": kit.accent_color or brand_kit_invoice.DEFAULT_ACCENT,
+        "footer_text": kit.footer_text or "",
+        "use_physical_stationery": bool(kit.use_physical_stationery),
+        "has_letterhead": bool(kit.letterhead_file),
+        "letterhead_file_name": kit.letterhead_file_name or "",
+        "letterhead_mime": kit.letterhead_mime or "",
+        "updated_at": kit.updated_at if kit.pk else None,
+    }
 
 
 def _replaces_target(request, payload, template):
@@ -328,15 +375,17 @@ def vehicle_documents(request, internal_id: int, side: Side = Query(...), region
 
 
 @router.get("/vehicles/{internal_id}/documents/zip")
-def vehicle_documents_zip(request, internal_id: int, ids: str = Query(...), region: Optional[Region] = Query(None)):
+def vehicle_documents_zip(request, internal_id: int, ids: str = Query(...), region: Optional[Region] = Query(None),
+                          prompts: Optional[str] = Query(None)):
     """Fresh PDFs of the chosen documents (ids = document ids, comma separated) in one ZIP."""
     vehicle = _vehicle(request, internal_id)
+    prompt_values = _parse_prompts(prompts)
     try:
         template_ids = [int(part) for part in ids.split(",") if part.strip()]
     except ValueError:
         raise HttpError(400, "bad_ids")
     try:
-        content = service.documents_zip(request, vehicle, template_ids, region)
+        content = service.documents_zip(request, vehicle, template_ids, region, prompt_values=prompt_values)
     except DocumentError as exc:
         return _error(exc)
     response = HttpResponse(content, content_type="application/zip")
@@ -346,13 +395,15 @@ def vehicle_documents_zip(request, internal_id: int, ids: str = Query(...), regi
 
 @router.get("/vehicles/{internal_id}/documents/{template_id}/pdf")
 def vehicle_document_pdf(request, internal_id: int, template_id: int, region: Optional[Region] = Query(None),
-                         version: Optional[Literal['saved', 'new']] = Query(None)):
+                         version: Optional[Literal['saved', 'new']] = Query(None),
+                         prompts: Optional[str] = Query(None)):
     """One document for the car. Without version: the saved original if nothing changed, else 409."""
     vehicle = _vehicle(request, internal_id)
     template = get_object_or_404(DocumentTemplate, business=vehicle.business, internal_id=template_id, status='active')
+    prompt_values = _parse_prompts(prompts)
     try:
         situation = situation_for(vehicle, template.side, service.normalize_region(region))
-        pdf = service.get_pdf(request, vehicle, template, situation, version)
+        pdf = service.get_pdf(request, vehicle, template, situation, version, prompt_values=prompt_values)
     except DocumentError as exc:
         return _error(exc)
     return _pdf(pdf, f"{service.safe_file_name(template.name)}_{vehicle.internal_id}.pdf")
@@ -449,8 +500,21 @@ def download_template_file(request, template_id: int, version: Optional[int] = N
 def activate_template(request, template_id: int):
     _require_setup_write(request)
     template = _writable_template(request, template_id)
+    accepted = False
+    if 'application/json' in (request.content_type or '').lower() and request.body.strip():
+        try:
+            body = json.loads(request.body.decode('utf-8'))
+        except (UnicodeDecodeError, ValueError):
+            raise HttpError(400, "invalid")
+        if not isinstance(body, dict):
+            raise HttpError(400, "invalid")
+        accepted = bool(body.get('accepted_legal_attestation'))
     try:
-        service.activate(template, request.user)
+        service.activate(
+            template, request.user,
+            accepted_legal_attestation=accepted,
+            require_attestation=True,
+        )
     except DocumentError as exc:
         return _error(exc)
     _log(request, 'status_change', template.name, f"Document '{template.name}' activated",
@@ -477,13 +541,16 @@ def rollback_template(request, template_id: int, payload: RollbackIn):
 
 @router.get("/document-templates/{template_id}/preview")
 def preview_template(request, template_id: int, party: Optional[Party] = None, region: Optional[Region] = None,
-                     tax: Optional[TaxCase] = None, vehicle: Optional[int] = None):
+                     tax: Optional[TaxCase] = None, vehicle: Optional[int] = None,
+                     prompts: Optional[str] = Query(None)):
     """Stamped "MUSTER" preview with the sample car, or with one of the business's own cars."""
     _require_setup_read(request)
     template = _template(request, template_id)
     car = _vehicle(request, vehicle) if vehicle else None
+    prompt_values = _parse_prompts(prompts)
     try:
-        pdf, _ = service.preview(request, template, _preview_options(party, region, tax), car)
+        pdf, _ = service.preview(request, template, _preview_options(party, region, tax), car,
+                                 prompt_values=prompt_values)
     except DocumentError as exc:
         return _error(exc)
     return _pdf(pdf, f"Muster_{service.safe_file_name(template.name)}.pdf")
@@ -591,17 +658,90 @@ def _validate_field(payload):
         raise HttpError(400, "unknown_source")
     if payload.format and payload.format not in source.formats:
         raise HttpError(400, "bad_format")
-    allowed = set(CASES.get(source.key, ()))
+    allowed = {'true', 'false'} if source.kind == 'bool' else set(CASES.get(source.key, ()))
     if any(key not in allowed for key in payload.case_texts):
         raise HttpError(400, "bad_case")
 
 
 def _field_in_active_use(field):
-    """True when an active document has a box with this field's name."""
-    for template in service.templates_for(field.business, active_only=True).filter(kind='pdf_form'):
+    """True when an active document has a box or Word marker with this field's name."""
+    for template in service.templates_for(field.business, active_only=True).filter(kind__in=('pdf_form', 'docx')):
         if any(b['name'] == field.name for b in service.current_boxes(template)):
             return True
     return False
+
+
+# =============================================================================
+# Brand Kit (invoice branding & stationery)
+# =============================================================================
+
+@router.get("/document-brand-kit", response=BrandKitOut)
+def get_brand_kit(request):
+    _require_setup_read(request)
+    return _brand_kit_out(brand_kit_invoice.brand_kit_for(_business(request)))
+
+
+@router.put("/document-brand-kit", response=BrandKitOut)
+def update_brand_kit(request, payload: BrandKitIn):
+    _require_setup_write(request)
+    try:
+        color = brand_kit_invoice.validate_accent_color(payload.accent_color)
+    except ValueError as exc:
+        raise HttpError(400, str(exc)) from exc
+    kit, _ = DocumentBrandKit.objects.get_or_create(business=_business(request))
+    kit.accent_color = color
+    kit.footer_text = payload.footer_text
+    kit.use_physical_stationery = payload.use_physical_stationery
+    kit.updated_by = request.user
+    kit.save()
+    _log(request, 'update', "Brand Kit", "Invoice Brand Kit updated", "Rechnungs-Briefpapier aktualisiert")
+    return _brand_kit_out(kit)
+
+
+@router.post("/document-brand-kit/letterhead", response=BrandKitOut)
+def upload_brand_kit_letterhead(request, file: UploadedFile = File(...)):
+    _require_setup_write(request)
+    data = file.read(brand_kit_invoice.LETTERHEAD_MAX_BYTES + 1)
+    try:
+        clean, mime, digest = brand_kit_invoice.clean_letterhead_upload(data, file.name or '')
+    except pdf_forms.PdfFormError as exc:
+        return JsonResponse({"detail": "bad_file", "problems": exc.problems}, status=400)
+    except ValueError as exc:
+        return JsonResponse({"detail": "bad_file", "problems": [str(exc)]}, status=400)
+    kit, _ = DocumentBrandKit.objects.get_or_create(business=_business(request))
+    kit.letterhead_file = clean
+    kit.letterhead_file_name = (file.name or 'letterhead')[:255]
+    kit.letterhead_mime = mime
+    kit.letterhead_sha256 = digest
+    kit.updated_by = request.user
+    kit.save()
+    _log(request, 'update', "Brand Kit", "Letterhead uploaded", "Briefpapier hochgeladen")
+    return _brand_kit_out(kit)
+
+
+@router.get("/document-brand-kit/letterhead")
+def download_brand_kit_letterhead(request):
+    _require_setup_read(request)
+    kit = brand_kit_invoice.brand_kit_for(_business(request))
+    if not kit.letterhead_file:
+        raise HttpError(404, "not_found")
+    resp = HttpResponse(bytes(kit.letterhead_file), content_type=kit.letterhead_mime or 'application/octet-stream')
+    resp['Content-Disposition'] = f'attachment; filename="{service.safe_file_name(kit.letterhead_file_name or "letterhead")}"'
+    return resp
+
+
+@router.delete("/document-brand-kit/letterhead", response=BrandKitOut)
+def delete_brand_kit_letterhead(request):
+    _require_setup_write(request)
+    kit, _ = DocumentBrandKit.objects.get_or_create(business=_business(request))
+    kit.letterhead_file = None
+    kit.letterhead_file_name = ""
+    kit.letterhead_mime = ""
+    kit.letterhead_sha256 = ""
+    kit.updated_by = request.user
+    kit.save()
+    _log(request, 'delete', "Brand Kit", "Letterhead removed", "Briefpapier entfernt")
+    return _brand_kit_out(kit)
 
 
 @router.get("/document-fields/sources")

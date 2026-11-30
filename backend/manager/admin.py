@@ -10,6 +10,7 @@ from manager.models import (
     Vehicle, Transaction, VehicleExpenseEarning,
     AuthActionRequest, ActivityLog,
     DocumentTemplate, DocumentTemplateFile, DocumentField, DocumentButton, DocumentButtonItem, SavedDocument,
+    DocumentBrandKit,
     DocumentCountryRegion,
 )
 from manager.documents.code_kind import CODE_KEY_CHOICES
@@ -353,3 +354,9 @@ class SavedDocumentAdmin(admin.ModelAdmin):
 class DocumentCountryRegionAdmin(admin.ModelAdmin):
     list_display = ('country', 'region', 'business')
     list_filter = ('business', 'region')
+
+
+@admin.register(DocumentBrandKit)
+class DocumentBrandKitAdmin(admin.ModelAdmin):
+    list_display = ('business', 'accent_color', 'use_physical_stationery', 'letterhead_file_name', 'updated_at')
+    readonly_fields = ('letterhead_sha256', 'updated_at', 'updated_by')

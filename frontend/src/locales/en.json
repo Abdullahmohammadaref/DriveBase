@@ -1619,6 +1619,24 @@
         "noFileFound": "No export in folder"
     },
     "documents": {
+        "brandKit": {
+            "title": "Invoice Brand Kit",
+            "intro": "Styles your shared Brand-Kit invoice (colors, footer, and optional letterhead). Tax rates and ZUGFeRD e-invoice data always match automatically.",
+            "accentColor": "Accent color",
+            "footerText": "Custom footer lines (optional)",
+            "footerPlaceholder": "Leave empty to use your business address, tax IDs and bank details automatically.",
+            "physicalStationery": "Printing on physical pre-printed stationery",
+            "physicalStationeryHint": "Hides the header logo and footer on normal invoice prints; ZUGFeRD e-invoices still include full seller details.",
+            "letterhead": "Digital letterhead (PDF, PNG or JPEG, max 5 MB)",
+            "letterheadHint": "Used behind your Brand-Kit invoice pages. Image letterheads (PNG/JPEG) also work on strict ZUGFeRD e-invoices.",
+            "noLetterhead": "No custom letterhead uploaded.",
+            "uploadLetterhead": "Upload letterhead",
+            "letterheadUploaded": "Letterhead uploaded.",
+            "letterheadRemoved": "Letterhead removed."
+        },
+        "promptFields": {
+            "heading": "Extra details for these documents (optional)"
+        },
         "countries": {
             "title": "Where the car goes, by country",
             "intro": "The documents window suggests the answer from the buyer's country. Countries without a mark are guessed from their name.",
@@ -1664,6 +1682,10 @@
         },
         "setup": {
             "kind": "Kind",
+            "kindHint": "PDF form is best for your lawyer's contracts (fixed layout). Word is best for text blocks with conditions.",
+            "recommended": "recommended",
+            "legalAttestation": "I confirm that this business owns or is licensed to use this template and has verified its legal wording.",
+            "templatePlaceholder": "e.g. {{dealer.city}}, {{sale.date}}",
             "wordFile": "Word file",
             "wordHint": "A .docx file, at most 10 MB. Write {{open}}field name{{close}} where a value goes. Paragraphs between a line {{open}}wenn field name{{close}} and a line {{open}}ende{{close}} only show when that field is yes (or not empty); {{open}}sonst{{close}} starts the other case.",
             "uploadWord": "Upload Word file",
@@ -1791,7 +1813,12 @@
             "pdf_failed": "The PDF could not be made.",
             "no_saved_copy": "There is no saved original.",
             "choose_version": "Please choose: saved original or new version.",
-            "cannot_activate": "The document cannot be activated yet."
+            "cannot_activate": "The document cannot be activated yet.",
+            "attestation_required": "Please confirm ownership and verification of the legal wording before activating.",
+            "external_links": "Word files with embedded objects or external links are not accepted.",
+            "bad_color": "Please enter a valid 6-digit hex color (e.g. #1E293B).",
+            "bad_letterhead_type": "Only PDF, PNG or JPEG files are accepted as letterhead.",
+            "bad_prompts": "Invalid custom input values."
         },
         "cases": {
             "normal": "Normal VAT",
@@ -1806,9 +1833,15 @@
         "formats": {
             "short": "27.11.2026",
             "long": "27. November 2026",
+            "en_long": "November 27, 2026",
             "month_year": "11/2026",
             "grouped": "86.500",
-            "plain": "86500"
+            "plain": "86500",
+            "decimal": "19.00",
+            "lower": "lowercase",
+            "capitalized": "Capitalized",
+            "dashed_lower": "--- lowercase ---",
+            "dashed_capitalized": "--- Capitalized ---"
         },
         "side": {
             "buy": "Buy",
@@ -1822,6 +1855,7 @@
         "kind": {
             "docx": "Word file",
             "pdf_form": "PDF form",
+            "brand_kit_invoice": "Brand-Kit invoice",
             "code": "Built-in"
         },
         "conditions": {
@@ -1838,7 +1872,8 @@
             "print": "Print",
             "flag": "Yes/no",
             "case": "Text by case",
-            "fixed": "Fixed text"
+            "fixed": "Fixed text",
+            "prompt": "Ask when printing"
         },
         "region": {
             "germany": "Germany",
@@ -1875,7 +1910,10 @@
                 "bank_name": "Dealer: Bank name",
                 "iban": "Dealer: IBAN",
                 "bic": "Dealer: BIC",
-                "logo": "Dealer: Logo"
+                "logo": "Dealer: Logo",
+                "headquarters_city": "Dealer: Headquarters city",
+                "eori_number": "Dealer: EORI number",
+                "short_name": "Dealer: Short name"
             },
             "buyer": {
                 "name": "Buyer: Name",
@@ -1939,6 +1977,9 @@
                 "vat_rate": "Sale: VAT rate",
                 "price_in_words": "Sale: Price in words",
                 "cents": "Sale: Cents",
+                "delivery_or_sale_date": "Sale: Delivery or sale date",
+                "price_net_full": "Sale: Full net price",
+                "vat_full": "Sale: Full VAT amount",
                 "invoice_number": "Sale: Invoice number"
             },
             "print": {
@@ -1949,6 +1990,7 @@
             },
             "flag": {
                 "buyer_is_company": "Yes/no: Buyer is a company",
+                "buyer_has_vat_id_line": "Yes/no: Buyer has VAT ID line",
                 "seller_is_company": "Yes/no: Seller is a company",
                 "buy_had_vat": "Yes/no: Bought with VAT",
                 "tax_normal": "Yes/no: Normal VAT",
@@ -1964,7 +2006,13 @@
                 "party": "Text by case: by private or company"
             },
             "fixed": {
-                "text": "Fixed text"
+                "text": "Fixed text",
+                "template": "Template text with {{placeholders}}"
+            },
+            "prompt": {
+                "text": "Ask when printing: Custom text",
+                "date": "Ask when printing: Custom date",
+                "bool": "Ask when printing: Custom checkbox"
             }
         }
     }

@@ -11,12 +11,18 @@ export interface SavedCopyState {
     data_changed: boolean
 }
 
+export interface PromptFieldItem {
+    name: string
+    source: string
+    format: string
+}
+
 export interface VehicleDocument {
     /** per-business document id */
     id: number
     /** the dealer's own name for it (not translated) */
     name: string
-    kind: "pdf_form" | "code"
+    kind: "pdf_form" | "code" | "docx" | "brand_kit_invoice"
     copies: number
     is_invoice: boolean
     keep_saved_copy: boolean
@@ -27,6 +33,7 @@ export interface VehicleDocument {
     missing: string[]
     /** empty values that do not stop it (business settings) */
     warnings: string[]
+    prompt_fields?: PromptFieldItem[]
     can_generate: boolean
     saved: SavedCopyState | null
 }
@@ -46,6 +53,7 @@ export interface VehicleDocumentsResponse {
     suggested_region: DocumentRegion | null
     suggested_from: string | null
     situation: { party_type: string | null; tax_case: string | null }
+    prompt_fields?: PromptFieldItem[]
     buttons: DocumentButtonGroup[]
     documents: VehicleDocument[]
 }
