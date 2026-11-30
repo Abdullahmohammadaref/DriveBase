@@ -293,9 +293,9 @@ def serialize_vehicle_detail(vehicle: Vehicle) -> dict:
                 "amount": t.amount,
                 "tax": t.tax,
                 "description": t.description,
-                "category": t.category,
+                "category": t.category_fk.name if t.category_fk_id else t.category,
                 "category_display": t.category_display,
-                "subcategory": t.subcategory,
+                "subcategory": t.subcategory_fk.name if t.subcategory_fk_id else t.subcategory,
                 "status": t.status,
             }
             for t in vehicle.vehicle_transactions.exclude(status='inactive')
@@ -890,12 +890,16 @@ def rename_transaction_texts(business, choice_type: str, choice, old_name: str, 
             currency=f"{new_name} ({choice.code})"
         )
     if choice_type == 'category':
-        return txs.filter(Q(category_fk=choice) | Q(category=old_name)).update(category=new_name)
+        return txs.filter(Q(category_fk=choice) | Q(category=old_name)).update(
+            category=new_name, category_fk=choice
+        )
     if choice_type == 'subcategory':
         # Subcategory names are only unique inside their category
         parent = getattr(choice, 'category', None)
         by_text = Q(subcategory=old_name) & (Q(category=parent.name) | Q(category_fk=parent)) if parent else Q(subcategory=old_name)
-        return txs.filter(Q(subcategory_fk=choice) | by_text).update(subcategory=new_name)
+        return txs.filter(Q(subcategory_fk=choice) | by_text).update(
+            subcategory=new_name, subcategory_fk=choice
+        )
     return 0
 
 

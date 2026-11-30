@@ -16,7 +16,9 @@ export interface TransactionListItem {
     // Transaction info
     category: string | null
     category_display: string | null
+    category_id?: number | null
     subcategory: string | null
+    subcategory_id?: number | null
 
     // Amount & currency (Decimal from API comes as string)
     amount: string | number | null
@@ -61,7 +63,9 @@ export interface TransactionDetail extends TransactionListItem {
 
 export interface TransactionFormData {
     category?: string
+    category_id?: number | null
     subcategory?: string
+    subcategory_id?: number | null
     vehicle_id?: number | null
     amount?: number  // Made optional to support empty state
     currency: string
@@ -78,7 +82,9 @@ export interface TransactionFormData {
 export interface TransactionUpdateData {
     // NOTE: status is auto-computed by backend — not sent from client
     category?: string
+    category_id?: number | null
     subcategory?: string
+    subcategory_id?: number | null
     vehicle_id?: number | null
     amount?: number
     currency?: string

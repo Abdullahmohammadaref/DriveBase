@@ -108,6 +108,12 @@ def serialize_transaction_list(tx: Transaction):
     method_val = pm_name or tx.get_method_display() or tx.method
     method_display_val = pm_name or tx.get_method_display() or tx.method
 
+    cat_name = tx.category_fk.name if tx.category_fk_id else tx.category
+    cat_display = tx.category_fk.name if tx.category_fk_id else (tx.get_category_display() if tx.category else None)
+    sub_name = tx.subcategory_fk.name if tx.subcategory_fk_id else tx.subcategory
+    has_category = bool((tx.category and str(tx.category).strip()) or tx.category_fk_id)
+    has_subcategory = bool((tx.subcategory and str(tx.subcategory).strip()) or tx.subcategory_fk_id)
+
     return {
         "id": tx.id,
         "internal_id": tx.internal_id,
@@ -115,9 +121,11 @@ def serialize_transaction_list(tx: Transaction):
         "status_display": tx.get_status_display() if tx.status else None,
         
         # Transaction info
-        "category": tx.category,
-        "category_display": tx.get_category_display() if tx.category else None,
-        "subcategory": tx.subcategory,
+        "category": cat_name,
+        "category_display": cat_display,
+        "category_id": tx.category_fk_id,
+        "subcategory": sub_name,
+        "subcategory_id": tx.subcategory_fk_id,
         
         # Amount & currency
         "amount": tx.amount,
@@ -141,8 +149,8 @@ def serialize_transaction_list(tx: Transaction):
             tx.status == "confirmed" and 
             tx.amount is not None and 
             tx.date is not None and 
-            tx.category is not None and 
-            tx.subcategory is not None and 
+            has_category and 
+            has_subcategory and 
             (tx.tax is not None and tx.tax >= 0)
         ),
     }
@@ -374,7 +382,12 @@ def get_next_transaction_id(request):
 
 
 @router.get("/choices", response=TransactionChoices)
-def get_transaction_choices(request, current_method_id: Optional[int] = None):
+def get_transaction_choices(
+    request,
+    current_method_id: Optional[int] = None,
+    current_category_id: Optional[int] = None,
+    current_currency_id: Optional[int] = None,
+):
     """
     Get all form dropdown options.
     Called once when the transaction form loads.
@@ -383,8 +396,11 @@ def get_transaction_choices(request, current_method_id: Optional[int] = None):
     business = get_user_business(request)
     t_filter = Q(transactions__business=business)
     
-    # Get category choices from Category model (dynamic, user-created)
-    categories = Category.objects.filter(business=business, is_active=True).annotate(
+    # Get category choices from Category model (include current inactive choice if editing an older row)
+    category_query = Q(business=business, is_active=True)
+    if current_category_id:
+        category_query |= Q(business=business, id=current_category_id)
+    categories = Category.objects.filter(category_query).annotate(
         usage_count=Count('transactions', filter=t_filter)
     ).order_by('-usage_count', 'name')
     category_choices = [
@@ -407,8 +423,11 @@ def get_transaction_choices(request, current_method_id: Optional[int] = None):
         for m in methods
     ]
     
-    # Get currency choices from Currency model (dynamic, user-created)
-    currencies = Currency.objects.filter(business=business, is_active=True).annotate(
+    # Get currency choices from Currency model (include current inactive choice if editing)
+    currency_query = Q(business=business, is_active=True)
+    if current_currency_id:
+        currency_query |= Q(business=business, id=current_currency_id)
+    currencies = Currency.objects.filter(currency_query).annotate(
         usage_count=Count('transactions', filter=t_filter)
     ).order_by('-usage_count', 'name')
     currency_choices = [
@@ -432,21 +451,19 @@ def get_transaction_choices(request, current_method_id: Optional[int] = None):
 
 
 @router.get("/subcategories/{category_id}", response=SubcategoriesResponse)
-def get_subcategories(request, category_id: int):
+def get_subcategories(request, category_id: int, current_subcategory_id: Optional[int] = None):
     """
     Get subcategories for a specific category by ID.
-    Returns subcategories from the Subcategory model.
+    Returns subcategories from the Subcategory model (plus current inactive one if editing).
     """
     require_transactions_access(request)
     business = get_user_business(request)
     t_filter = Q(transactions__business=business)
     
-    # Get subcategories linked to this category
-    subcategories = Subcategory.objects.filter(
-        business=business,
-        category_id=category_id,
-        is_active=True
-    ).annotate(
+    sub_query = Q(business=business, category_id=category_id, is_active=True)
+    if current_subcategory_id:
+        sub_query |= Q(business=business, category_id=category_id, id=current_subcategory_id)
+    subcategories = Subcategory.objects.filter(sub_query).annotate(
         usage_count=Count('transactions', filter=t_filter)
     ).order_by('-usage_count', 'name')
     
@@ -697,9 +714,101 @@ def get_transaction(request, internal_id: int):
     require_transactions_access(request)
     business = get_user_business(request)
     
-    tx = get_object_or_404(Transaction, business=business, internal_id=internal_id)
+    tx = get_object_or_404(
+        Transaction.objects.select_related('vehicle', 'category_fk', 'subcategory_fk', 'payment_method', 'currency_fk'),
+        business=business,
+        internal_id=internal_id,
+    )
     
     return 200, serialize_transaction_detail(tx, business)
+
+
+def _apply_category_and_subcategory(business, tx: Transaction, data: dict) -> Optional[str]:
+    """Keep category_fk/category and subcategory_fk/subcategory synchronized on writes.
+
+    Returns an error message string if an explicit subcategory_id does not match the category, else None.
+    """
+    prev_cat_id = tx.category_fk_id
+    category_updated = False
+
+    if 'category_id' in data:
+        cat_id = data.pop('category_id')
+        category_updated = True
+        data.pop('category', None)
+        if cat_id:
+            cat = get_object_or_404(Category, business=business, id=cat_id)
+            tx.category_fk = cat
+            tx.category = cat.name
+        else:
+            tx.category_fk = None
+            tx.category = None
+            tx.subcategory_fk = None
+            tx.subcategory = None
+            data.pop('subcategory', None)
+            data.pop('subcategory_id', None)
+    elif 'category' in data:
+        raw_cat = data.pop('category')
+        category_updated = True
+        clean_cat = raw_cat.strip() if isinstance(raw_cat, str) else ''
+        if clean_cat:
+            cat = Category.objects.filter(
+                business=business, name__iexact=clean_cat
+            ).order_by('-is_active', 'id').first()
+            if cat:
+                tx.category_fk = cat
+                tx.category = cat.name
+            else:
+                tx.category_fk = None
+                tx.category = clean_cat
+        else:
+            tx.category_fk = None
+            tx.category = None
+            tx.subcategory_fk = None
+            tx.subcategory = None
+            data.pop('subcategory', None)
+            data.pop('subcategory_id', None)
+
+    if category_updated and tx.subcategory_fk_id and tx.category_fk_id != prev_cat_id:
+        if tx.subcategory_fk.category_id != tx.category_fk_id:
+            tx.subcategory_fk = None
+            tx.subcategory = None
+
+    if 'subcategory_id' in data:
+        sub_id = data.pop('subcategory_id')
+        data.pop('subcategory', None)
+        if sub_id:
+            sub = get_object_or_404(Subcategory, business=business, id=sub_id)
+            if tx.category_fk_id and sub.category_id != tx.category_fk_id:
+                return "Subcategory does not belong to selected category"
+            if not tx.category_fk_id:
+                tx.category_fk = sub.category
+                tx.category = sub.category.name
+            tx.subcategory_fk = sub
+            tx.subcategory = sub.name
+        else:
+            tx.subcategory_fk = None
+            tx.subcategory = None
+    elif 'subcategory' in data:
+        raw_sub = data.pop('subcategory')
+        clean_sub = raw_sub.strip() if isinstance(raw_sub, str) else ''
+        if clean_sub:
+            sub_qs = Subcategory.objects.filter(business=business, name__iexact=clean_sub)
+            if tx.category_fk_id:
+                sub_qs = sub_qs.filter(category_id=tx.category_fk_id)
+            sub = sub_qs.order_by('-is_active', 'id').first()
+            if sub:
+                tx.subcategory_fk = sub
+                tx.subcategory = sub.name
+                if not tx.category_fk_id:
+                    tx.category_fk = sub.category
+                    tx.category = sub.category.name
+            else:
+                tx.subcategory_fk = None
+                tx.subcategory = clean_sub
+        else:
+            tx.subcategory_fk = None
+            tx.subcategory = None
+    return None
 
 
 @router.post("/", response={201: TransactionDetail, 400: ErrorResponse})
@@ -721,30 +830,37 @@ def create_transaction(request, payload: TransactionCreate):
     if payment_method and not method_val:
         method_val = payment_method.name
 
-    # Build transaction data
-    tx_data = {
-        'business': business,
-        'category': payload.category,
-        'subcategory': payload.subcategory,
-        'amount': payload.amount,
-        'currency': payload.currency,
-        'tax': payload.tax,
-        'date': payload.date,
-        'method': method_val,
-        'payment_method': payment_method,
-        'from_or_to': payload.from_or_to,
-        'description': payload.description,
-        'internal_comments': payload.internal_comments,
-        # NOTE: status is auto-computed in Transaction.save()
-    }
-    
-    # Link vehicle if provided - NOTE: frontend sends internal_id as vehicle_id
+    vehicle = None
     if payload.vehicle_id:
         vehicle = get_object_or_404(Vehicle, business=business, internal_id=payload.vehicle_id)
-        tx_data['vehicle'] = vehicle
-    
-    # Create transaction
-    tx = Transaction.objects.create(**tx_data)
+
+    tx = Transaction(
+        business=business,
+        amount=payload.amount,
+        currency=payload.currency,
+        tax=payload.tax,
+        date=payload.date,
+        method=method_val,
+        payment_method=payment_method,
+        from_or_to=payload.from_or_to,
+        description=payload.description,
+        internal_comments=payload.internal_comments,
+        vehicle=vehicle,
+    )
+    cat_data = {}
+    if payload.category_id is not None:
+        cat_data['category_id'] = payload.category_id
+    elif payload.category is not None:
+        cat_data['category'] = payload.category
+    if payload.subcategory_id is not None:
+        cat_data['subcategory_id'] = payload.subcategory_id
+    elif payload.subcategory is not None:
+        cat_data['subcategory'] = payload.subcategory
+    err = _apply_category_and_subcategory(business, tx, cat_data)
+    if err:
+        return 400, ErrorResponse(detail=err)
+
+    tx.save()
     
     # Log the create action
     log_activity(
@@ -758,7 +874,7 @@ def create_transaction(request, payload: TransactionCreate):
     return 201, serialize_transaction_detail(tx, business)
 
 
-@router.put("/{internal_id}", response={200: TransactionDetail, 404: ErrorResponse})
+@router.put("/{internal_id}", response={200: TransactionDetail, 400: ErrorResponse, 404: ErrorResponse})
 def update_transaction(request, internal_id: int, payload: TransactionUpdate):
     """Update transaction details. Only provided fields will be updated."""
     require_transactions_access(request)
@@ -768,6 +884,10 @@ def update_transaction(request, internal_id: int, payload: TransactionUpdate):
     
     # Update only provided fields
     update_data = payload.dict(exclude_unset=True)
+
+    err = _apply_category_and_subcategory(business, tx, update_data)
+    if err:
+        return 400, ErrorResponse(detail=err)
     
     # Handle vehicle FK specially - NOTE: frontend sends internal_id as vehicle_id
     if 'vehicle_id' in update_data:

@@ -28,7 +28,9 @@ class TransactionListItem(Schema):
     # Transaction info
     category: Optional[str] = None
     category_display: Optional[str] = None
+    category_id: Optional[int] = None
     subcategory: Optional[str] = None
+    subcategory_id: Optional[int] = None
     
     # Amount & currency
     amount: Optional[Decimal] = None
@@ -64,7 +66,9 @@ class TransactionDetail(Schema):
     # Transaction details
     category: Optional[str] = None
     category_display: Optional[str] = None
+    category_id: Optional[int] = None
     subcategory: Optional[str] = None
+    subcategory_id: Optional[int] = None
     description: Optional[str] = None
     internal_comments: Optional[str] = None
     
@@ -103,7 +107,9 @@ class TransactionCreate(Schema):
     """
     # Transaction details
     category: Optional[str] = None
+    category_id: Optional[int] = None
     subcategory: Optional[str] = None
+    subcategory_id: Optional[int] = None
     vehicle_id: Optional[int] = None
     
     # Amount & currency (required)
@@ -131,7 +137,9 @@ class TransactionUpdate(Schema):
     based on whether category, subcategory, and tax are all set.
     """
     category: Optional[str] = None
+    category_id: Optional[int] = None
     subcategory: Optional[str] = None
+    subcategory_id: Optional[int] = None
     vehicle_id: Optional[int] = None
     
     amount: Optional[Decimal] = None

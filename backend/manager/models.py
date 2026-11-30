@@ -2005,6 +2005,15 @@ class Transaction(models.Model):
             elif not self.status:
                 self.status = 'confirmed'
 
+        if self.category_fk_id:
+            cat_name = self.category_fk.name
+            if self.category != cat_name:
+                self.category = cat_name
+        if self.subcategory_fk_id:
+            sub_name = self.subcategory_fk.name
+            if self.subcategory != sub_name:
+                self.subcategory = sub_name
+
         if new_number_needed:
             save_with_next_number(self, super().save, *args, **kwargs)
         else:
@@ -2019,14 +2028,17 @@ class Transaction(models.Model):
 
     @property
     def category_display(self):
-        """Human-readable label for the category choice (e.g. 'Car Purchase')."""
+        """Human-readable label for the category choice (prefers authoritative FK)."""
+        if self.category_fk_id:
+            return self.category_fk.name
         return self.get_category_display() if self.category else ''
 
     def __str__(self):
-        # Use the human-readable category label (and keep subcategory text)
-        category_label = self.get_category_display() if self.category else None
-        if category_label and self.subcategory:
-            return f"{category_label} ({self.subcategory})"
+        # Prefer authoritative category_fk / subcategory_fk labels, falling back to legacy text copies
+        category_label = self.category_display or None
+        sub_label = self.subcategory_fk.name if self.subcategory_fk_id else self.subcategory
+        if category_label and sub_label:
+            return f"{category_label} ({sub_label})"
         elif category_label:
             return f"{category_label}"
         # fallback to method label if category missing

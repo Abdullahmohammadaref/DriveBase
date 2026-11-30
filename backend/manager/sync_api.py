@@ -506,8 +506,8 @@ def download_business_sqlite(request):
                     t.currency_fk.name if t.currency_fk else None,
                     t.payment_method.name if t.payment_method else None,
                     _safe_str(t.tax),
-                    t.category_fk.name if t.category_fk else None,
-                    t.subcategory_fk.name if t.subcategory_fk else None,
+                    t.category_fk.name if t.category_fk_id else (t.get_category_display() if t.category else None),
+                    t.subcategory_fk.name if t.subcategory_fk_id else t.subcategory,
                     t.vehicle.internal_id if t.vehicle else None,
                     t.from_or_to, t.internal_comments
                 ))
