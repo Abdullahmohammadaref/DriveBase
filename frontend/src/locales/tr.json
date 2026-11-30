@@ -866,5 +866,17 @@
                 "bool": "Yazdırırken sor: Onay kutusu"
             }
         }
+    },
+    "dashboard": {
+        "stockCapital": "Stoktaki sermaye",
+        "stockCapitalSub": "{{count}} araç · brüt {{gross}}",
+        "overdue": "{{days}} günden uzun stokta",
+        "overdueSub": "İçindeki sermaye: {{amount}}",
+        "overdueList": "{{days}} günü aşan en eski araçlar",
+        "daysCount": "{{count}} gün",
+        "thisMonth": "Bu ayki kâr",
+        "monthSold": "{{count}} satıldı",
+        "lastMonthLine": "geçen ay {{profit}} ({{count}})",
+        "vsLastMonth": "geçen aya göre"
     }
 }

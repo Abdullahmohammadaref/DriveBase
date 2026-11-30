@@ -1241,7 +1241,17 @@
         "highest": "Highest",
         "lowest": "Lowest",
         "avgProfit": "Avg Profit",
-        "topPerformers": "Top Performers"
+        "topPerformers": "Top Performers",
+        "stockCapital": "Money in stock",
+        "stockCapitalSub": "{{count}} vehicles · gross {{gross}}",
+        "overdue": "In stock longer than {{days}} days",
+        "overdueSub": "Money in them: {{amount}}",
+        "overdueList": "Oldest vehicles over {{days}} days",
+        "daysCount": "{{count}} days",
+        "thisMonth": "Profit this month",
+        "monthSold": "{{count}} sold",
+        "lastMonthLine": "last month {{profit}} ({{count}})",
+        "vsLastMonth": "vs last month"
     },
     "businessSettings": {
         "peopleCompaniesAccess": "People & companies",

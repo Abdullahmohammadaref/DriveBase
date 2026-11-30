@@ -8,6 +8,9 @@ import {
     Loader2,
     AlertCircle,
     BarChart3,
+    Wallet,
+    Hourglass,
+    CalendarDays,
 } from "lucide-react"
 import {
     BarChart,
@@ -24,6 +27,7 @@ import {
 import { useParams, Link } from "react-router-dom"
 import { useTranslation } from "react-i18next"
 import { useDashboard } from "@/hooks/useDashboard"
+import type { MonthSummary } from "@/types/dashboard"
 import { formatCurrency } from "@/lib/utils"
 import {
     formatDays,
@@ -202,6 +206,60 @@ export function DashboardPage() {
                 </div>
             </div>
 
+            {/* Third Row — stock money, cars over the target days, this month vs last month (27 Nov 2026) */}
+            <div className="grid gap-3 grid-cols-2 lg:grid-cols-3">
+                {d.stock_capital && (
+                    <KPICard
+                        icon={Wallet}
+                        label={t("dashboard.stockCapital")}
+                        value={formatCurrency(d.stock_capital.net)}
+                        subLabel={t("dashboard.stockCapitalSub", { count: d.stock_capital.vehicle_count, gross: formatCurrency(d.stock_capital.gross) })}
+                        color="text-gray-900 dark:text-foreground font-mono font-bold"
+                        bgColor="bg-gray-100 dark:bg-muted"
+                    />
+                )}
+                {d.overdue && (
+                    <KPICard
+                        icon={Hourglass}
+                        label={t("dashboard.overdue", { days: d.overdue.target_days })}
+                        value={String(d.overdue.count)}
+                        subLabel={t("dashboard.overdueSub", { amount: formatCurrency(d.overdue.cost_net) })}
+                        color={d.overdue.count > 0 ? "text-[#d97706] font-mono font-bold" : "text-gray-900 dark:text-foreground font-mono font-bold"}
+                        bgColor="bg-amber-50 dark:bg-amber-900/30"
+                    />
+                )}
+                {d.this_month && d.last_month && (
+                    <MonthCompareCard thisMonth={d.this_month} lastMonth={d.last_month} />
+                )}
+            </div>
+
+            {/* Oldest cars over the target days */}
+            {d.overdue && d.overdue.vehicles.length > 0 && (
+                <div className="rounded-lg border border-gray-200 dark:border-border bg-white dark:bg-card p-4 shadow-xs">
+                    <h3 className="text-xs font-semibold text-gray-600 dark:text-muted-foreground mb-2 uppercase tracking-wider">
+                        {t("dashboard.overdueList", { days: d.overdue.target_days })}
+                    </h3>
+                    <div className="divide-y divide-gray-100 dark:divide-border">
+                        {d.overdue.vehicles.map((v) => (
+                            <Link
+                                key={v.internal_id}
+                                to={`${basePath}/vehicles/${v.internal_id}/edit`}
+                                className="flex items-center justify-between gap-3 py-1.5 text-xs hover:bg-gray-50 dark:hover:bg-muted/30 rounded px-1"
+                            >
+                                <span className="min-w-0 truncate">
+                                    <span className="text-muted-foreground tabular-nums">#{v.internal_id}</span>{" "}
+                                    <span className="font-medium text-foreground">{v.name}</span>
+                                </span>
+                                <span className="flex items-center gap-4 shrink-0 tabular-nums">
+                                    <span className="font-semibold text-[#d97706]">{t("dashboard.daysCount", { count: v.days_on_stock })}</span>
+                                    <span className="text-muted-foreground w-24 text-end">{formatCurrency(v.cost_net)}</span>
+                                </span>
+                            </Link>
+                        ))}
+                    </div>
+                </div>
+            )}
+
             {/* Status Distribution Bar */}
             <div className="rounded-lg border border-gray-200 dark:border-border bg-white dark:bg-card p-4 shadow-xs">
                 <h3 className="text-xs font-semibold text-gray-600 dark:text-muted-foreground mb-2.5 uppercase tracking-wider">
@@ -319,6 +377,35 @@ export function DashboardPage() {
 // =============================================================================
 // Sub-components
 // =============================================================================
+
+function MonthCompareCard({ thisMonth, lastMonth }: { thisMonth: MonthSummary; lastMonth: MonthSummary }) {
+    const { t } = useTranslation()
+    const diff = thisMonth.profit - lastMonth.profit
+    const up = diff >= 0
+    return (
+        <div className="rounded-lg border border-gray-200 dark:border-border bg-white dark:bg-card p-4 shadow-xs col-span-2 lg:col-span-1">
+            <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-900/30 flex-shrink-0">
+                    <CalendarDays className="h-4 w-4 text-blue-600" />
+                </div>
+                <div className="min-w-0 flex-1">
+                    <p className="text-xs text-gray-500 dark:text-muted-foreground truncate">{t("dashboard.thisMonth")}</p>
+                    <p className={`text-lg leading-tight font-mono font-bold ${thisMonth.profit >= 0 ? "text-[#318d6c]" : "text-[#d23a69]"}`}>
+                        {formatCurrency(thisMonth.profit)}
+                    </p>
+                    <p className="text-[10px] text-gray-400 dark:text-muted-foreground truncate">
+                        {t("dashboard.monthSold", { count: thisMonth.vehicles_sold })}
+                        {" · "}
+                        {t("dashboard.lastMonthLine", { profit: formatCurrency(lastMonth.profit), count: lastMonth.vehicles_sold })}
+                    </p>
+                    <p className={`text-[10px] font-semibold ${up ? "text-[#318d6c]" : "text-[#d23a69]"}`}>
+                        {up ? "▲" : "▼"} {formatCurrency(Math.abs(diff))} {t("dashboard.vsLastMonth")}
+                    </p>
+                </div>
+            </div>
+        </div>
+    )
+}
 
 interface KPICardProps {
     icon: React.ComponentType<{ className?: string }>

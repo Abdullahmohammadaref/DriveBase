@@ -882,5 +882,17 @@
                 "bool": "سؤال عند الطباعة: مربع اختيار"
             }
         }
+    },
+    "dashboard": {
+        "stockCapital": "رأس المال في المخزون",
+        "stockCapitalSub": "{{count}} مركبة · إجمالي {{gross}}",
+        "overdue": "في المخزون أكثر من {{days}} يومًا",
+        "overdueSub": "رأس المال فيها: {{amount}}",
+        "overdueList": "أقدم المركبات فوق {{days}} يومًا",
+        "daysCount": "{{count}} يوم",
+        "thisMonth": "ربح هذا الشهر",
+        "monthSold": "{{count}} مبيعة",
+        "lastMonthLine": "الشهر الماضي {{profit}} ({{count}})",
+        "vsLastMonth": "مقارنة بالشهر الماضي"
     }
 }

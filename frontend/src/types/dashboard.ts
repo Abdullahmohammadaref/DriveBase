@@ -52,6 +52,35 @@ export interface FinancialBreakdown {
     gross_difference: number
 }
 
+/** Money tied up in unsold cars: buy price plus repairs so far (27 Nov 2026) */
+export interface StockCapital {
+    vehicle_count: number
+    net: number
+    gross: number
+}
+
+export interface OverdueVehicle {
+    internal_id: number
+    name: string
+    days_on_stock: number
+    cost_net: number
+}
+
+/** Unsold cars older than the business's target days on stock */
+export interface Overdue {
+    target_days: number
+    count: number
+    cost_net: number
+    vehicles: OverdueVehicle[]
+}
+
+export interface MonthSummary {
+    month: string
+    vehicles_sold: number
+    revenue: number
+    profit: number
+}
+
 export interface DashboardData {
     // Inventory
     total_vehicles: number
@@ -82,4 +111,10 @@ export interface DashboardData {
     // Transaction summary
     total_transactions: number
     total_transaction_expenses: number
+
+    // Stock and this month vs last month (27 Nov 2026)
+    stock_capital: StockCapital | null
+    overdue: Overdue | null
+    this_month: MonthSummary | null
+    last_month: MonthSummary | null
 }
