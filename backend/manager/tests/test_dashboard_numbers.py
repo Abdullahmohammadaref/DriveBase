@@ -25,6 +25,7 @@ class DashboardNumbersTests(BaseTestCase):
         from manager import dashboard_api
         with mock.patch.object(dashboard_api, "timezone") as tz:
             tz.now.return_value = datetime(TODAY.year, TODAY.month, TODAY.day, 12, tzinfo=dt_timezone.utc)
+            tz.localdate.return_value = TODAY
             return dashboard_api.get_dashboard(SimpleNamespace(user=self.manager_a))
 
     def setUp(self):
