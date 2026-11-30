@@ -1,7 +1,23 @@
 /** Dealer documents setup (27 Nov 2026, phase 3): documents, uploaded PDF forms, fields, buttons. */
 import type { DocumentRegion, DocumentSide } from "@/types/documents"
 
-export type DocumentKind = "pdf_form" | "code" | "docx"
+export type DocumentKind = "pdf_form" | "code" | "docx" | "brand_kit_invoice"
+
+export interface BrandKitSettings {
+    accent_color: string
+    footer_text: string
+    use_physical_stationery: boolean
+    has_letterhead: boolean
+    letterhead_file_name: string
+    letterhead_mime: string
+    updated_at: string | null
+}
+
+export interface BrandKitPayload {
+    accent_color: string
+    footer_text: string
+    use_physical_stationery: boolean
+}
 
 /** A box placed in the app on top of a PDF page (phase 4). Coordinates in PDF points. */
 export interface PlacedBox {
@@ -61,6 +77,7 @@ export interface DocumentTemplateItem {
     /** phase 4: the built-in document this one replaces */
     replaces_id: number | null
     replaces_name: string | null
+    legal_attestation_accepted_at: string | null
     placed_boxes: PlacedBox[]
 }
 
@@ -98,7 +115,21 @@ export type DocumentFieldPayload = Omit<DocumentFieldItem, "id">
 export interface DocumentSource {
     key: string
     group: string
-    kind: "text" | "money" | "date" | "number" | "rate" | "bool" | "image" | "case" | "fixed"
+    kind:
+        | "text"
+        | "money"
+        | "date"
+        | "number"
+        | "rate"
+        | "bool"
+        | "image"
+        | "case"
+        | "fixed"
+        | "template"
+        | "words"
+        | "prompt_text"
+        | "prompt_date"
+        | "prompt_bool"
     formats: string[]
     cases: string[]
 }

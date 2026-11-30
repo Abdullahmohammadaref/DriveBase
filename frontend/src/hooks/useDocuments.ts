@@ -45,10 +45,12 @@ export function vehicleDocumentPdfPath(
     documentId: number,
     region: DocumentRegion | null,
     version: DocumentVersion | null,
+    prompts?: Record<string, string | boolean>,
 ): string {
     const params = new URLSearchParams()
     if (region) params.set("region", region)
     if (version) params.set("version", version)
+    if (prompts && Object.keys(prompts).length > 0) params.set("prompts", JSON.stringify(prompts))
     const query = params.toString()
     return `/vehicles/${vehicleInternalId}/documents/${documentId}/pdf${query ? `?${query}` : ""}`
 }

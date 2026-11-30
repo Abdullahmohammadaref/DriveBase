@@ -165,8 +165,8 @@ drivebase/
 │   │   ├── transaction_api.py # Transaction CRUD API
 │   │   ├── accounting_api.py # Tax adviser exports + cash book
 │   │   ├── einvoice_api.py  # E-invoices (ZUGFeRD) for German company buyers
-│   │   ├── documents_api.py # Dealer documents (per-business PDF forms, buttons, saved copies)
-│   │   ├── documents/       # Dealer documents logic (values, PDF forms, "code" kind, service)
+│   │   ├── documents_api.py # Dealer documents (PDF/Word forms, Brand-Kit invoices, Prompt-at-Print, saved copies)
+│   │   ├── documents/       # Dealer documents logic (values, Brand-Kit invoice engine, PDF forms, Word hardening, service, SaaS seeder)
 │   │   ├── settings_api.py  # Business settings API
 │   │   ├── schemas.py       # Pydantic schemas
 │   │   ├── pdf_generators/  # PDF generators (private, gitignored)

@@ -54,7 +54,7 @@ function sideState(data: VehicleDocumentsResponse | undefined): SideState | null
         noDocuments: docs.length === 0 && !data.needs_region,
         unavailable: docs.length > 0 && docs.every((d) => !d.available),
         missing: canStart ? [] : missingOf(docs.filter((d) => d.available)),
-        opensDirectly: !data.needs_region && data.buttons.length === 1,
+        opensDirectly: !data.needs_region && data.buttons.length === 1 && !(data.prompt_fields && data.prompt_fields.length > 0),
     }
 }
 
@@ -99,6 +99,7 @@ export function ContractModal({
     const [choices, setChoices] = useState<Record<number, DocumentVersion>>({})
     const [versionOrigin, setVersionOrigin] = useState<ModalStep>("choose-type")
     const [originStep, setOriginStep] = useState<ModalStep>("choose-type")
+    const [promptValues, setPromptValues] = useState<Record<string, string | boolean>>({})
     const [previewOpen, setPreviewOpen] = useState(false)
     const [previewDocs, setPreviewDocs] = useState<PdfEntry[]>([])
 
@@ -122,6 +123,7 @@ export function ContractModal({
         setRegion(null)
         setPendingDocs([])
         setChoices({})
+        setPromptValues({})
         setOriginStep("choose-type")
     }
 
@@ -160,7 +162,14 @@ export function ContractModal({
         const entries = docs.map((doc) => {
             // A saved original is printed unless "new" was chosen; without one, the first print is made and saved
             const version: DocumentVersion | null = doc.saved ? (chosen[doc.id] ?? "saved") : null
-            return { label: doc.name, url: resolvePdfUrl(vehicleDocumentPdfPath(vehicleId, doc.id, regionValue, version)) }
+            const relevantPrompts: Record<string, string | boolean> = {}
+            for (const pf of doc.prompt_fields ?? []) {
+                if (pf.name in promptValues) relevantPrompts[pf.name] = promptValues[pf.name]
+            }
+            return {
+                label: doc.name,
+                url: resolvePdfUrl(vehicleDocumentPdfPath(vehicleId, doc.id, regionValue, version, relevantPrompts)),
+            }
         })
         setPreviewDocs(entries)
         setOriginStep(fromStep)
@@ -278,11 +287,44 @@ export function ContractModal({
             return <p className="text-sm text-destructive">{t("contracts.documentsLoadFailed", "Documents could not be loaded")}</p>
         }
         const buttons = activeQuery.data?.buttons ?? []
+        const promptFields = activeQuery.data?.prompt_fields ?? []
         if (buttons.length === 0) {
             return <p className="text-sm text-muted-foreground">{t("contracts.noDocumentsForChoice", "No documents for this choice")}</p>
         }
         return (
             <div className="space-y-3">
+                {promptFields.length > 0 && (
+                    <div className="rounded-md border border-border bg-muted/30 p-3 space-y-2.5">
+                        <p className="text-xs font-medium text-foreground">
+                            {t("documents.promptFields.heading", "Extra details for these documents (optional)")}
+                        </p>
+                        {promptFields.map((pf) => (
+                            <div key={pf.name} className="space-y-1">
+                                {pf.source === "prompt.bool" ? (
+                                    <label className="flex items-center gap-2 text-xs cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={Boolean(promptValues[pf.name])}
+                                            onChange={(e) => setPromptValues((prev) => ({ ...prev, [pf.name]: e.target.checked }))}
+                                            className="h-4 w-4 rounded border-border text-primary"
+                                        />
+                                        <span>{pf.name}</span>
+                                    </label>
+                                ) : (
+                                    <>
+                                        <label className="block text-xs font-medium text-muted-foreground">{pf.name}</label>
+                                        <input
+                                            type={pf.source === "prompt.date" ? "date" : "text"}
+                                            value={typeof promptValues[pf.name] === "string" ? (promptValues[pf.name] as string) : ""}
+                                            onChange={(e) => setPromptValues((prev) => ({ ...prev, [pf.name]: e.target.value }))}
+                                            className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
+                                        />
+                                    </>
+                                )}
+                            </div>
+                        ))}
+                    </div>
+                )}
                 {buttons.map((button, index) => {
                     const style = BUTTON_STYLES[index % BUTTON_STYLES.length]
                     const usable = button.documents.every((d) => d.can_generate)

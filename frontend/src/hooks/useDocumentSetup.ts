@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import api from "@/lib/api"
 import type {
+    BrandKitPayload,
+    BrandKitSettings,
     CountryRegionRow,
     PlacedBox,
     DocumentButtonPayload,
@@ -20,6 +22,7 @@ export const documentSetupKeys = {
     fields: ["document-setup", "fields"] as const,
     buttons: ["document-setup", "buttons"] as const,
     sources: ["document-setup", "sources"] as const,
+    brandKit: ["document-setup", "brand-kit"] as const,
     check: (id: number, options: TemplatePreviewOptions) => ["document-setup", "check", id, options] as const,
 }
 
@@ -118,8 +121,11 @@ export function useUploadTemplateFile() {
 export function useActivateTemplate() {
     const refresh = useRefresh()
     return useMutation({
-        mutationFn: async (id: number): Promise<DocumentTemplateItem> =>
-            (await api.post(`/document-templates/${id}/activate`)).data,
+        mutationFn: async ({ id, acceptedLegalAttestation }: { id: number; acceptedLegalAttestation?: boolean }): Promise<DocumentTemplateItem> =>
+            (await api.post(
+                `/document-templates/${id}/activate`,
+                acceptedLegalAttestation ? { accepted_legal_attestation: true } : {},
+            )).data,
         onSuccess: refresh,
     })
 }
@@ -244,6 +250,58 @@ export async function downloadTemplateFile(id: number, version: number, fileName
     const link = document.createElement("a")
     link.href = url
     link.download = fileName || `document_${id}_v${version}.pdf`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    setTimeout(() => window.URL.revokeObjectURL(url), 10000)
+}
+
+export function useBrandKit(enabled: boolean) {
+    return useQuery({
+        queryKey: documentSetupKeys.brandKit,
+        queryFn: async (): Promise<BrandKitSettings> => (await api.get("/document-brand-kit")).data,
+        enabled,
+    })
+}
+
+export function useUpdateBrandKit() {
+    const refresh = useRefresh()
+    return useMutation({
+        mutationFn: async (payload: BrandKitPayload): Promise<BrandKitSettings> =>
+            (await api.put("/document-brand-kit", payload)).data,
+        onSuccess: refresh,
+    })
+}
+
+export function useUploadBrandKitLetterhead() {
+    const refresh = useRefresh()
+    return useMutation({
+        mutationFn: async (file: File): Promise<BrandKitSettings> => {
+            const body = new FormData()
+            body.append("file", file)
+            return (await api.post("/document-brand-kit/letterhead", body, {
+                headers: { "Content-Type": "multipart/form-data" },
+            })).data
+        },
+        onSuccess: refresh,
+    })
+}
+
+export function useDeleteBrandKitLetterhead() {
+    const refresh = useRefresh()
+    return useMutation({
+        mutationFn: async (): Promise<BrandKitSettings> =>
+            (await api.delete("/document-brand-kit/letterhead")).data,
+        onSuccess: refresh,
+    })
+}
+
+export async function downloadBrandKitLetterhead(fileName: string): Promise<void> {
+    const response = await api.get("/document-brand-kit/letterhead", { responseType: "blob" })
+    const url = window.URL.createObjectURL(new Blob([response.data]))
+    const link = document.createElement("a")
+    link.href = url
+    link.download = fileName || "letterhead"
     document.body.appendChild(link)
     link.click()
     link.remove()

@@ -31,7 +31,7 @@ export default function DocumentSetupCard() {
     const [creating, setCreating] = useState(false)
     const [newName, setNewName] = useState("")
     const [newSide, setNewSide] = useState<DocumentSide>("sale")
-    const [newKind, setNewKind] = useState<"pdf_form" | "docx">("pdf_form")
+    const [newKind, setNewKind] = useState<"pdf_form" | "docx" | "brand_kit_invoice">("pdf_form")
     const [createErrors, setCreateErrors] = useState<string[]>([])
 
     if (!canSee) return null
@@ -49,11 +49,21 @@ export default function DocumentSetupCard() {
 
     const submitNew = async () => {
         setCreateErrors([])
+        const isBrandInvoice = newKind === "brand_kit_invoice"
         try {
             const created = await createTemplate.mutateAsync({
-                name: newName.trim(), side: newSide, kind: newKind, code_key: null, party_type: null, region: null,
-                tax_case: null, copies: 1, copy_labels: "", sort_order: (templates.length + 1) * 10,
-                is_invoice: false, keep_saved_copy: false,
+                name: newName.trim(),
+                side: isBrandInvoice ? "sale" : newSide,
+                kind: newKind,
+                code_key: null,
+                party_type: null,
+                region: null,
+                tax_case: null,
+                copies: 1,
+                copy_labels: "",
+                sort_order: (templates.length + 1) * 10,
+                is_invoice: isBrandInvoice,
+                keep_saved_copy: isBrandInvoice,
             })
             setCreating(false)
             setNewName("")
@@ -196,7 +206,10 @@ export default function DocumentSetupCard() {
                         </div>
                         <div>
                             <label className={labelClass}>{t("documents.setup.usedOn", "Used on")}</label>
-                            <select aria-label={t("documents.setup.usedOn", "Used on")} className={inputClass} value={newSide} onChange={(e) => setNewSide(e.target.value as DocumentSide)}>
+                            <select aria-label={t("documents.setup.usedOn", "Used on")} className={inputClass}
+                                value={newKind === "brand_kit_invoice" ? "sale" : newSide}
+                                disabled={newKind === "brand_kit_invoice"}
+                                onChange={(e) => setNewSide(e.target.value as DocumentSide)}>
                                 <option value="buy">{t("documents.side.buy", "Buy")}</option>
                                 <option value="sale">{t("documents.side.sale", "Sale")}</option>
                             </select>
@@ -204,10 +217,14 @@ export default function DocumentSetupCard() {
                         <div>
                             <label className={labelClass}>{t("documents.setup.kind", "Kind")}</label>
                             <select className={inputClass} value={newKind} aria-label={t("documents.setup.kind", "Kind")}
-                                onChange={(e) => setNewKind(e.target.value as "pdf_form" | "docx")}>
-                                <option value="pdf_form">{t("documents.kind.pdf_form", "PDF form")}</option>
+                                onChange={(e) => setNewKind(e.target.value as "pdf_form" | "docx" | "brand_kit_invoice")}>
+                                <option value="pdf_form">{t("documents.kind.pdf_form", "PDF form")} ({t("documents.setup.recommended", "recommended")})</option>
                                 <option value="docx">{t("documents.kind.docx", "Word file")}</option>
+                                <option value="brand_kit_invoice">{t("documents.kind.brand_kit_invoice", "Brand-Kit invoice")}</option>
                             </select>
+                            <p className="mt-1 text-[11px] text-muted-foreground">
+                                {t("documents.setup.kindHint", "PDF form is best for your lawyer's contracts (fixed layout). Word is best for text blocks with conditions.")}
+                            </p>
                         </div>
                         <Button type="button" size="sm" className="h-7 text-xs gap-1.5" onClick={submitNew}
                             disabled={!newName.trim() || createTemplate.isPending}>

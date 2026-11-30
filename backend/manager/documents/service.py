@@ -13,16 +13,17 @@ import zipfile
 from dataclasses import dataclass
 
 from django.db import IntegrityError, transaction as db_transaction
+from django.utils import timezone
 
 from ..models import (
     DocumentButton, DocumentButtonItem, DocumentField, DocumentTemplate, DocumentTemplateFile, SavedDocument,
 )
-from . import code_kind, pdf_forms, word_files
+from . import brand_kit_invoice, code_kind, pdf_forms, word_files
 from .conditions import matches
 from .regions import suggested_region
 from .values import (
     SOURCES_BY_KEY, Situation, build_raw_values, data_fingerprint, field_value, missing_sources,
-    other_side, situation_for,
+    other_side, situation_for, template_source_keys,
 )
 
 logger = logging.getLogger(__name__)
@@ -102,12 +103,46 @@ def source_keys(template, fields):
     if template.kind == 'code':
         doc = code_kind.REGISTRY.get(template.code_key or '')
         return list(doc.blocking) if doc else []
+    if template.kind == 'brand_kit_invoice':
+        return list(brand_kit_invoice.REQUIRED_SOURCES)
     keys = []
     for box in current_boxes(template):  # in the order the boxes appear in the PDF
         field = fields.get(box['name'])
-        if field is not None and field.source not in keys:
+        if field is None:
+            continue
+        if field.source == 'fixed.template':
+            for sub_key in template_source_keys(field.fixed_text):
+                if sub_key not in keys:
+                    keys.append(sub_key)
+            continue
+        if field.source not in keys:
             keys.append(field.source)
     return keys
+
+
+def prompt_fields_for_template(template, fields):
+    """User-defined Prompt-at-Print fields referenced by this template (ordered, deduplicated)."""
+    if template.kind not in ('pdf_form', 'docx'):
+        return []
+    found, seen = [], set()
+    for box in current_boxes(template):
+        field = fields.get(box['name'])
+        if field is None or not field.source.startswith('prompt.') or field.name in seen:
+            continue
+        seen.add(field.name)
+        found.append({'name': field.name, 'source': field.source, 'format': field.format})
+    return found
+
+
+def prompt_fields_for(templates, fields):
+    """Prompt-at-Print fields across a list of templates (deduplicated by name)."""
+    found, seen = [], set()
+    for template in templates:
+        for item in prompt_fields_for_template(template, fields):
+            if item['name'] not in seen:
+                seen.add(item['name'])
+                found.append(item)
+    return found
 
 
 def needs_region(template, fields):
@@ -142,6 +177,8 @@ def region_options(templates, fields):
 def is_available(template):
     if template.kind == 'code':
         return code_kind.is_available(template.code_key or '')
+    if template.kind == 'brand_kit_invoice':
+        return True
     if template.kind == 'docx' and not word_files.is_available():
         return False
     return template.current_file is not None
@@ -152,9 +189,16 @@ def is_available(template):
 # =============================================================================
 
 def layout_fingerprint(template, fields):
-    """What decides the look: the private code file, or the template file plus its field links."""
+    """What decides the look: private code, Brand-Kit invoice config, or uploaded file + links."""
     if template.kind == 'code':
         return code_kind.fingerprint()
+    if template.kind == 'brand_kit_invoice':
+        payload = json.dumps({
+            'brand_kit': brand_kit_invoice.brand_kit_fingerprint(template.business),
+            'copies': template.copies,
+            'labels': template.labels,
+        }, sort_keys=True, ensure_ascii=False)
+        return 'brand_kit:' + hashlib.sha256(payload.encode('utf-8')).hexdigest()
     current = template.current_file
     links = sorted(
         (name, f.source, f.format, json.dumps(f.case_texts or {}, sort_keys=True, ensure_ascii=False), f.fixed_text)
@@ -174,7 +218,7 @@ def layout_fingerprint(template, fields):
 # Making a PDF
 # =============================================================================
 
-def _form_values(template, fields, vehicle, situation, copy_number, invoice_number):
+def _form_values(template, fields, vehicle, situation, copy_number, invoice_number, prompt_values=None):
     raw = build_raw_values(
         vehicle, situation, copy_number=copy_number, copies=template.copies,
         copy_label=template.labels[copy_number - 1], invoice_number=invoice_number,
@@ -184,14 +228,15 @@ def _form_values(template, fields, vehicle, situation, copy_number, invoice_numb
         source = SOURCES_BY_KEY.get(field.source)
         if source is None:
             continue
-        value = field_value(field, raw, situation)
+        value = field_value(field, raw, situation, prompt_values=prompt_values)
         if source.kind == 'image':
             value = {'image': value} if value else None
         values[name] = value
     return values
 
 
-def render(request, vehicle, template, situation, *, legacy_region=_UNSET, invoice_number=None, copies=None):
+def render(request, vehicle, template, situation, *, legacy_region=_UNSET, invoice_number=None,
+           copies=None, for_einvoice=False, prompt_values=None):
     """Make the document's PDF (all copies). Returns (pdf bytes, boxes whose value did not fit)."""
     copies = max(copies or template.copies or 1, 1)
     if template.kind == 'code':
@@ -214,6 +259,20 @@ def render(request, vehicle, template, situation, *, legacy_region=_UNSET, invoi
         # One copy: the generator's bytes untouched, so the PDF is exactly the old one
         return (pdf if copies == 1 else pdf_forms.join([pdf] * copies)), []
 
+    if template.kind == 'brand_kit_invoice':
+        extra_notes = [(k, v) for k, v in (prompt_values or {}).items() if v not in (None, '')]
+        parts = [
+            brand_kit_invoice.render_invoice(
+                vehicle, situation, invoice_number=invoice_number,
+                copy_label=template.labels[number - 1],
+                for_einvoice=for_einvoice, extra_notes=extra_notes,
+            )
+            for number in range(1, copies + 1)
+        ]
+        if for_einvoice and len(parts) == 1:
+            return parts[0], []
+        return pdf_forms.with_title(pdf_forms.join(parts), template.name), []
+
     current = template.current_file
     if current is None:
         raise DocumentError('no_file', 400)
@@ -221,7 +280,8 @@ def render(request, vehicle, template, situation, *, legacy_region=_UNSET, invoi
     data = bytes(current.file)
     parts, too_long = [], set()
     for number in range(1, copies + 1):
-        values = _form_values(template, fields, vehicle, situation, number, invoice_number)
+        values = _form_values(template, fields, vehicle, situation, number, invoice_number,
+                              prompt_values=prompt_values)
         if template.kind == 'docx':
             parts.append(_word_to_pdf(word_files.fill(data, values), template))
             continue
@@ -241,18 +301,18 @@ def _word_to_pdf(docx_bytes, template):
         raise DocumentError('pdf_failed', 500) from exc
 
 
-def _saved_state(saved, template, fields, vehicle, situation):
+def _saved_state(saved, template, fields, vehicle, situation, prompt_values=None):
     if saved is None:
         return None
     raw = build_raw_values(vehicle, situation)
     return {
         'first_printed_at': saved.first_printed_at,
         'layout_changed': saved.layout_fingerprint != layout_fingerprint(template, fields),
-        'data_changed': saved.data_fingerprint != data_fingerprint(raw, situation),
+        'data_changed': saved.data_fingerprint != data_fingerprint(raw, situation, prompt_values=prompt_values),
     }
 
 
-def _save_first_print(request, vehicle, template, fields, situation, pdf):
+def _save_first_print(request, vehicle, template, fields, situation, pdf, prompt_values=None):
     raw = build_raw_values(vehicle, situation)
     try:
         with db_transaction.atomic():
@@ -260,7 +320,7 @@ def _save_first_print(request, vehicle, template, fields, situation, pdf):
                 business=vehicle.business, vehicle=vehicle, template=template, pdf=pdf,
                 sha256=hashlib.sha256(pdf).hexdigest(),
                 layout_fingerprint=layout_fingerprint(template, fields),
-                data_fingerprint=data_fingerprint(raw, situation),
+                data_fingerprint=data_fingerprint(raw, situation, prompt_values=prompt_values),
                 region=situation.region or '',
                 printed_by=request.user if getattr(request.user, 'is_authenticated', False) else None,
             )
@@ -268,7 +328,7 @@ def _save_first_print(request, vehicle, template, fields, situation, pdf):
         pass  # printed twice at the same moment: the first one stays
 
 
-def get_pdf(request, vehicle, template, situation, version=None, *, legacy_region=_UNSET):
+def get_pdf(request, vehicle, template, situation, version=None, *, legacy_region=_UNSET, prompt_values=None):
     """One document for a car, with the saved-copy rules.
 
     version 'saved' -> the saved original; 'new' -> a fresh PDF (the saved original stays);
@@ -290,7 +350,7 @@ def get_pdf(request, vehicle, template, situation, version=None, *, legacy_regio
         raise DocumentError('bad_version', 400)
 
     if version is None and saved is not None:
-        state = _saved_state(saved, template, fields, vehicle, situation)
+        state = _saved_state(saved, template, fields, vehicle, situation, prompt_values=prompt_values)
         if not state['layout_changed'] and not state['data_changed']:
             return bytes(saved.pdf)
         raise DocumentError('choose_version', 409, **{
@@ -299,9 +359,9 @@ def get_pdf(request, vehicle, template, situation, version=None, *, legacy_regio
             'data_changed': state['data_changed'],
         })
 
-    pdf, _ = render(request, vehicle, template, situation, legacy_region=legacy_region)
+    pdf, _ = render(request, vehicle, template, situation, legacy_region=legacy_region, prompt_values=prompt_values)
     if saved is None and template.keep_saved_copy:
-        _save_first_print(request, vehicle, template, fields, situation, pdf)
+        _save_first_print(request, vehicle, template, fields, situation, pdf, prompt_values=prompt_values)
     return pdf
 
 
@@ -324,6 +384,7 @@ def _document_payload(template, fields, vehicle, situation, raw, saved_by_templa
         'available': available,
         'missing': blocking,
         'warnings': warnings,
+        'prompt_fields': prompt_fields_for_template(template, fields),
         'can_generate': available and not blocking,
         'saved': _saved_state(saved_by_template.get(template.pk), template, fields, vehicle, situation),
     }
@@ -365,6 +426,7 @@ def documents_for_vehicle(vehicle, side, region=None):
         'suggested_region': suggested,
         'suggested_from': suggested_from,
         'situation': {'party_type': situation.party_type, 'tax_case': situation.tax_case},
+        'prompt_fields': prompt_fields_for(matched, fields),
         'buttons': buttons,
         'documents': [payloads[t.pk] for t in matched],
     }
@@ -393,7 +455,7 @@ def make_zip(entries):
     return buffer.getvalue()
 
 
-def documents_zip(request, vehicle, template_ids, region=None):
+def documents_zip(request, vehicle, template_ids, region=None, *, prompt_values=None):
     """Fresh PDFs of the chosen documents in one ZIP (first prints are saved, as with one PDF)."""
     entries = []
     for idx, internal_id in enumerate(template_ids, start=1):
@@ -401,7 +463,7 @@ def documents_zip(request, vehicle, template_ids, region=None):
         if template.status != 'active':
             raise DocumentError('not_found', 404)
         situation = situation_for(vehicle, template.side, normalize_region(region))
-        pdf = get_pdf(request, vehicle, template, situation, version='new')
+        pdf = get_pdf(request, vehicle, template, situation, version='new', prompt_values=prompt_values)
         entries.append((f"{idx:02d}_{safe_file_name(template.name)}.pdf", pdf))
     return make_zip(entries)
 
@@ -433,7 +495,10 @@ def legacy_pdf(request, vehicle, slug, raw_region=None):
         template = replacement_for(vehicle.business, doc.key)
     if template is None:
         raise DocumentError('not_found', 404)
-    situation = situation_for(vehicle, template.side, _CODE_TO_REGION.get(raw_region or ''))
+    region = _CODE_TO_REGION.get(raw_region or '')
+    if region is None and doc.needs_region and template.kind != 'code':
+        region = 'outside_eu'
+    situation = situation_for(vehicle, template.side, region)
     legacy_region = raw_region if (doc.needs_region and template.kind == 'code') else _UNSET
     pdf, _ = render(request, vehicle, template, situation, legacy_region=legacy_region)
     fields = fields_map(vehicle.business)
@@ -470,7 +535,7 @@ def invoice_pdf(request, vehicle, number):
         raise DocumentError('no_invoice_document', 400)
     situation = situation_for(vehicle, 'sale', 'germany')
     pdf, _ = render(request, vehicle, template, situation, legacy_region='de' if template.kind == 'code' else _UNSET,
-                    invoice_number=number, copies=1)
+                    invoice_number=number, copies=1, for_einvoice=True)
     return pdf
 
 
@@ -651,6 +716,9 @@ def activation_problems(template):
             problems.append('unknown_code')
         elif not code_kind.is_available(template.code_key):
             problems.append('code_unavailable')
+    elif template.kind == 'brand_kit_invoice':
+        if template.side != 'sale':
+            problems.append('invoice_not_sale')
     else:
         if template.current_file is None:
             problems.append('no_file')
@@ -660,18 +728,30 @@ def activation_problems(template):
             problems.append('unlinked_boxes')
         if template.kind == 'docx' and not word_files.is_available():
             problems.append('word_unavailable')
-    if template.is_invoice and template.side != 'sale':
+    if template.is_invoice and template.side != 'sale' and 'invoice_not_sale' not in problems:
         problems.append('invoice_not_sale')
     return problems
 
 
-def activate(template, user):
+def activate(template, user, *, accepted_legal_attestation=False, require_attestation=False):
     problems = activation_problems(template)
     if problems:
         raise DocumentError('cannot_activate', 400, problems=problems)
+    if (
+        require_attestation
+        and template.kind in ('pdf_form', 'docx')
+        and not accepted_legal_attestation
+        and not template.legal_attestation_accepted_at
+    ):
+        raise DocumentError('attestation_required', 400)
     template.status = 'active'
     template.updated_by = user
-    template.save(update_fields=['status', 'updated_by', 'updated_at'])
+    update_fields = ['status', 'updated_by', 'updated_at']
+    if accepted_legal_attestation and template.kind in ('pdf_form', 'docx'):
+        template.legal_attestation_accepted_at = timezone.now()
+        template.legal_attestation_by = user if getattr(user, 'is_authenticated', False) else None
+        update_fields.extend(['legal_attestation_accepted_at', 'legal_attestation_by'])
+    template.save(update_fields=update_fields)
     return template
 
 
@@ -682,7 +762,7 @@ class PreviewOptions:
     tax: str = 'normal'
 
 
-def preview(request, template, options, vehicle=None):
+def preview(request, template, options, vehicle=None, *, prompt_values=None):
     """A stamped ("MUSTER") PDF with the sample car, or with one of the business's real cars.
 
     Returns (pdf bytes, boxes whose value did not fit). Nothing is saved.
@@ -698,7 +778,7 @@ def preview(request, template, options, vehicle=None):
                               party_type=options.party)
     else:
         situation = situation_for(vehicle, template.side, options.region)
-    pdf, too_long = render(request, vehicle, template, situation)
+    pdf, too_long = render(request, vehicle, template, situation, prompt_values=prompt_values)
     return pdf_forms.with_title(pdf_forms.stamp(pdf), template.name), too_long
 
 

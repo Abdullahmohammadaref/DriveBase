@@ -32,8 +32,9 @@ FONT_DIRS = [
     r'C:\Windows\Fonts',
 ]
 
-# ReportLab keeps fonts in one table per process; only one e-invoice swaps them at a time
-_font_lock = threading.Lock()
+# ReportLab keeps fonts in one table per process; re-entrant guard lets nested calls reuse active Liberation fonts
+_font_lock = threading.RLock()
+_font_state = threading.local()
 
 
 def _font_path(file_name):
@@ -61,13 +62,23 @@ def embedded_helvetica():
         yield False
         return
     with _font_lock:
+        depth = getattr(_font_state, 'depth', 0)
+        if depth > 0:
+            _font_state.depth = depth + 1
+            try:
+                yield True
+            finally:
+                _font_state.depth = depth
+            return
         saved = {name: pdfmetrics._fonts.get(name) for name in paths}
+        _font_state.depth = 1
         try:
             for name, path in paths.items():
                 pdfmetrics._fonts.pop(name, None)
                 pdfmetrics.registerFont(TTFont(name, path))
             yield True
         finally:
+            _font_state.depth = 0
             for name, font in saved.items():
                 if font is None:
                     pdfmetrics._fonts.pop(name, None)

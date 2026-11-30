@@ -27,11 +27,16 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
 MAX_BYTES = 10 * 1024 * 1024
-CONVERT_TIMEOUT = 90
+MAX_ZIP_ENTRIES = 200
+MAX_UNCOMPRESSED_BYTES = 25 * 1024 * 1024
+CONVERT_TIMEOUT = 45
+_SOFFICE_LOCK = threading.Semaphore(1)
 
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 W = "{%s}" % W_NS
@@ -129,13 +134,33 @@ def check_upload(data, file_name=""):
         raise WordFileError(['not_docx'])
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            names = set(archive.namelist())
+            infos = archive.infolist()
+            if len(infos) > MAX_ZIP_ENTRIES:
+                raise WordFileError(['too_big'])
+            total_uncompressed = sum(max(info.file_size, 0) for info in infos)
+            if total_uncompressed > MAX_UNCOMPRESSED_BYTES:
+                raise WordFileError(['too_big'])
+            names = {info.filename for info in infos}
+            if "word/document.xml" not in names:
+                raise WordFileError(['not_docx'])
+            if any(name.lower().endswith("vbaproject.bin") for name in names):
+                raise WordFileError(['macros'])
+            if any(name.lower().startswith("word/embeddings/") for name in names):
+                raise WordFileError(['external_links'])
+            for name in names:
+                if name.lower().endswith(".rels"):
+                    raw_rels = archive.read(name)
+                    try:
+                        root = ET.fromstring(raw_rels)
+                    except ET.ParseError as exc:
+                        raise WordFileError(['unreadable']) from exc
+                    for rel in root:
+                        if (rel.attrib.get("TargetMode") or "").strip().lower() == "external":
+                            raise WordFileError(['external_links'])
+    except WordFileError:
+        raise
     except zipfile.BadZipFile as exc:
         raise WordFileError(['not_docx']) from exc
-    if "word/document.xml" not in names:
-        raise WordFileError(['not_docx'])
-    if any(name.lower().endswith("vbaproject.bin") for name in names):
-        raise WordFileError(['macros'])
     document = _open(data)
     return data, read_markers(document)
 
@@ -293,7 +318,8 @@ def to_pdf(docx_bytes):
             "--convert-to", "pdf", "--outdir", work, str(source),
         ]
         try:
-            subprocess.run(command, capture_output=True, timeout=CONVERT_TIMEOUT, check=False)
+            with _SOFFICE_LOCK:
+                subprocess.run(command, capture_output=True, timeout=CONVERT_TIMEOUT, check=False)
         except subprocess.TimeoutExpired as exc:
             raise WordFailed("LibreOffice timed out") from exc
         result = Path(work) / "document.pdf"

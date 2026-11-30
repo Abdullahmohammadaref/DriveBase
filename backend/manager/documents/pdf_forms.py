@@ -29,10 +29,13 @@ PADDING = 2.0
 _FONT_MAP = {
     'helv': 'Helvetica', 'helvetica': 'Helvetica', 'arial': 'Helvetica',
     'helveticabold': 'Helvetica-Bold', 'helvbold': 'Helvetica-Bold', 'arialbold': 'Helvetica-Bold',
+    'arialblack': 'Arial-Black',
     'tiro': 'Times-Roman', 'times': 'Times-Roman', 'timesroman': 'Times-Roman', 'timesnewroman': 'Times-Roman',
     'cour': 'Courier', 'courier': 'Courier', 'couriernew': 'Courier',
 }
 _DA_FONT = re.compile(r'/([^\s/]+)\s+([\d.]+)\s+Tf')
+_DA_RGB = re.compile(r'([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+rg')
+_DA_GRAY = re.compile(r'(?:^|\s)([\d.]+)\s+g(?:\s|$)')
 _SCRIPT_KEYS = ('/JavaScript', '/OpenAction', '/AA', '/JS')
 
 
@@ -82,10 +85,27 @@ def _font_from_da(da):
     name = re.sub(r'[^a-z]', '', match.group(1).lower())
     font = _FONT_MAP.get(name)
     if font is None:
-        font = 'Times-Roman' if 'times' in name else 'Courier' if 'cour' in name else 'Helvetica'
-        if 'bold' in name and font == 'Helvetica':
-            font = 'Helvetica-Bold'
+        if 'arialblack' in name or ('black' in name and 'arial' in name):
+            font = 'Arial-Black'
+        else:
+            font = 'Times-Roman' if 'times' in name else 'Courier' if 'cour' in name else 'Helvetica'
+            if 'bold' in name and font == 'Helvetica':
+                font = 'Helvetica-Bold'
     return font, float(match.group(2))
+
+
+def _color_from_da(da):
+    if not da:
+        return [0.0, 0.0, 0.0]
+    text = str(da)
+    m_rgb = _DA_RGB.search(text)
+    if m_rgb:
+        return [max(0.0, min(1.0, float(m_rgb.group(i)))) for i in (1, 2, 3)]
+    m_gray = _DA_GRAY.search(text)
+    if m_gray:
+        g = max(0.0, min(1.0, float(m_gray.group(1))))
+        return [g, g, g]
+    return [0.0, 0.0, 0.0]
 
 
 def _open(data):
@@ -132,7 +152,9 @@ def read_boxes(reader):
                 continue  # signatures and unknown types are left alone
             rect = [float(v) for v in obj.get('/Rect', [0, 0, 0, 0])]
             x1, y1, x2, y2 = min(rect[0], rect[2]), min(rect[1], rect[3]), max(rect[0], rect[2]), max(rect[1], rect[3])
-            font, size = _font_from_da(_inherited(obj, '/DA') or default_da)
+            da = _inherited(obj, '/DA') or default_da
+            font, size = _font_from_da(da)
+            color = _color_from_da(da)
             mk = obj.get('/MK')
             check_char = ''
             if mk is not None and '/CA' in mk.get_object():
@@ -144,6 +166,7 @@ def read_boxes(reader):
                 'rect': [round(x1, 2), round(y1, 2), round(x2, 2), round(y2, 2)],
                 'font': font,
                 'font_size': size,
+                'color': color,
                 'multiline': bool(kind == 'text' and flags & (1 << 12)),
                 'align': int(_inherited(obj, '/Q') or 0),
                 'max_len': int(_inherited(obj, '/MaxLen') or 0),
@@ -248,17 +271,42 @@ def has_scripts(data):
 # =============================================================================
 
 _FALLBACK_FONTS = {}
+_CUSTOM_FONTS = {}
+
+
+def _ensure_arial_black():
+    if 'Arial-Black' in _CUSTOM_FONTS:
+        return _CUSTOM_FONTS['Arial-Black']
+    import os
+    from django.conf import settings
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+
+    path = os.path.join(settings.BASE_DIR, 'static', 'fonts', 'ariblk.ttf')
+    if not os.path.isfile(path):
+        _CUSTOM_FONTS['Arial-Black'] = 'Helvetica-Bold'
+        return 'Helvetica-Bold'
+    if 'Arial-Black' not in pdfmetrics.getRegisteredFontNames():
+        pdfmetrics.registerFont(TTFont('Arial-Black', path))
+    _CUSTOM_FONTS['Arial-Black'] = 'Arial-Black'
+    return 'Arial-Black'
 
 
 def _font_for(text, font):
     """The box's font, or Bitstream Vera (shipped with reportlab) for letters the standard PDF fonts
     cannot show, such as Turkish Ş, ğ, ı. Without this they would print as black squares."""
+    if font == 'Arial-Black':
+        try:
+            str(text).encode('cp1252')
+            return _ensure_arial_black()
+        except UnicodeEncodeError:
+            pass
     try:
         str(text).encode('cp1252')
         return font
     except UnicodeEncodeError:
         pass
-    bold = font.endswith('-Bold')
+    bold = font.endswith('-Bold') or font == 'Arial-Black'
     name = 'DocVeraBold' if bold else 'DocVera'
     if name not in _FALLBACK_FONTS:
         import os
@@ -339,7 +387,8 @@ def _draw_text(canvas, box, text):
     clip = canvas.beginPath()
     clip.rect(x1, y1, x2 - x1, y2 - y1)
     canvas.clipPath(clip, stroke=0, fill=0)
-    canvas.setFillColorRGB(0, 0, 0)
+    rgb = box.get('color') or (0, 0, 0)
+    canvas.setFillColorRGB(float(rgb[0]), float(rgb[1]), float(rgb[2]))
 
     if box['multiline']:
         size, lines, fits = _fit_multi(text, box, width, height - 2 * PADDING, font)

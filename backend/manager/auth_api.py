@@ -1042,6 +1042,9 @@ def _approve(request: HttpRequest, token: str):
         user = auth_request.user
         user.is_active = True
         user.save()
+        if user.is_manager and user.business_id:
+            from .documents.setup import seed_saas_starter_documents
+            seed_saas_starter_documents(user.business, user=user)
         
         # Trace back through the chain to find and approve the ROOT registration request
         # Chain: register_verify_email -> register_verify_backup -> admin_activate

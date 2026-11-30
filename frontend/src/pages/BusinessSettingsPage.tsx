@@ -12,6 +12,7 @@ import DataSovereigntyCard from "@/components/settings/DataSovereigntyCard"
 import StarMoneySyncSettingsCard from "@/components/settings/StarMoneySyncSettingsCard"
 import DocumentSetupCard from "@/components/settings/documents/DocumentSetupCard"
 import DocumentFieldsCard from "@/components/settings/documents/DocumentFieldsCard"
+import BrandKitCard from "@/components/settings/documents/BrandKitCard"
 
 interface Branch {
     id: number
@@ -535,7 +536,8 @@ export default function BusinessSettingsPage() {
                 </div>
             </div>
 
-            {/* Dealer documents (27 Nov 2026): the business's own PDF forms, buttons and fields */}
+            {/* Dealer documents (27 Nov 2026): Brand Kit, documents, buttons and fields */}
+            <BrandKitCard />
             <DocumentSetupCard />
             <DocumentFieldsCard />
 

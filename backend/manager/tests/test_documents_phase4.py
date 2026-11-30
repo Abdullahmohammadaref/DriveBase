@@ -152,7 +152,10 @@ class PlacedBoxTests(DocumentsBase):
         self.assertEqual(res.json()['boxes'], ['Käufer Name'])
         self.assertEqual(res.json()['unlinked'], ['Käufer Name'])
         DocumentField.objects.create(business=self.business_a, name='Käufer Name', source='buyer.name')
-        self.assertEqual(self.client.post(f"{self.url}/activate").status_code, 200)
+        self.assertEqual(self.client.post(
+            f"{self.url}/activate", data=json.dumps({'accepted_legal_attestation': True}),
+            content_type='application/json',
+        ).status_code, 200)
         pdf = self.client.get(f"/api/vehicles/{self.car.internal_id}/documents/{self.template.internal_id}/pdf").content
         self.assertIn('AutoHaus Berlin', pdf_text(pdf))
 

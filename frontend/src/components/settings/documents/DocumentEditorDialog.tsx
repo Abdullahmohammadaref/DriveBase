@@ -85,6 +85,7 @@ export function DocumentEditorDialog({ templateId, onClose }: { templateId: numb
     const [carNumber, setCarNumber] = useState("")
     const [previewDocs, setPreviewDocs] = useState<PdfEntry[]>([])
     const [confirmDelete, setConfirmDelete] = useState(false)
+    const [attested, setAttested] = useState(false)
     const fileInput = useRef<HTMLInputElement>(null)
     const [initializedFor, setInitializedFor] = useState<number | null>(null)
 
@@ -99,6 +100,7 @@ export function DocumentEditorDialog({ templateId, onClose }: { templateId: numb
         setNotice(null)
         setLinks({})
         setConfirmDelete(false)
+        setAttested(Boolean(template.legal_attestation_accepted_at))
         setCarNumber("")
         setPreview({ party: "individual", region: "germany", tax: "normal" })
     }
@@ -429,7 +431,10 @@ export function DocumentEditorDialog({ templateId, onClose }: { templateId: numb
                                         onChange={(e) => setCarNumber(e.target.value)} />
                                 </div>
                                 <Button type="button" variant="outline" size="sm" className="h-8 text-xs gap-1.5"
-                                    disabled={(template.kind !== "code" && !hasFile) || (template.kind === "code" && !carNumber.trim())}
+                                    disabled={
+                                        ((template.kind === "pdf_form" || template.kind === "docx") && !hasFile)
+                                        || (template.kind === "code" && !carNumber.trim())
+                                    }
                                     onClick={openPreview}>
                                     <Eye className="h-3.5 w-3.5" /> {t("documents.setup.showPreview", "Show preview")}
                                 </Button>
@@ -494,10 +499,31 @@ export function DocumentEditorDialog({ templateId, onClose }: { templateId: numb
                                         <ErrorList codes={template.problems} />
                                     </div>
                                 )}
+                                {template.status !== "active" && (template.kind === "pdf_form" || template.kind === "docx") && (
+                                    <label className="flex items-start gap-2 rounded-md border border-border bg-muted/30 p-2.5 cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={attested}
+                                            onChange={(e) => setAttested(e.target.checked)}
+                                            className="mt-0.5 h-4 w-4 rounded border-border text-primary"
+                                        />
+                                        <span className="text-[11px] leading-relaxed text-muted-foreground">
+                                            {t("documents.setup.legalAttestation", "I confirm that this business owns or is licensed to use this template and has verified its legal wording.")}
+                                        </span>
+                                    </label>
+                                )}
                                 <div className="flex flex-wrap items-center gap-2">
                                     {template.status !== "active" ? (
-                                        <Button type="button" size="sm" className="h-7 text-xs gap-1.5" disabled={busy || template.problems.length > 0}
-                                            onClick={() => run(() => activate.mutateAsync(template.id), t("documents.setup.activated", "Active: the document now shows on matching cars."))}>
+                                        <Button type="button" size="sm" className="h-7 text-xs gap-1.5"
+                                            disabled={
+                                                busy
+                                                || template.problems.length > 0
+                                                || ((template.kind === "pdf_form" || template.kind === "docx") && !attested)
+                                            }
+                                            onClick={() => run(
+                                                () => activate.mutateAsync({ id: template.id, acceptedLegalAttestation: attested }),
+                                                t("documents.setup.activated", "Active: the document now shows on matching cars."),
+                                            )}>
                                             <Zap className="h-3.5 w-3.5" /> {t("documents.setup.activate", "Activate")}
                                         </Button>
                                     ) : (
