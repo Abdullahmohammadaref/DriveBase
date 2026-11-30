@@ -247,7 +247,10 @@ export async function exportDisasterRecoveryZip(businessId: number): Promise<str
   return invoke<string | null>("export_disaster_recovery_zip", { businessId })
 }
 
-export interface StarMoneyFileMeta {
+// 28 Nov 2026 (bank files, phase 4): the bank files folder (CAMT, MT940 and CSV files from any bank).
+// These wrappers and their Rust commands were named after StarMoney before.
+
+export interface BankFileMeta {
   exists: boolean
   path: string
   size_bytes?: number
@@ -255,82 +258,93 @@ export interface StarMoneyFileMeta {
   bytes?: number[]
 }
 
-export interface ScannedExportFile {
+export interface ScannedBankFile {
   name: string
   path: string
   size_bytes: number
+  /** Seconds since 1970 */
   last_modified: number
+  /** The first 4 KB as text (empty for a ZIP) */
   preview?: string
 }
 
 /**
- * Opens native Windows file dialog to choose a StarMoney CSV export file.
+ * Opens native Windows file dialog to choose a bank file.
  */
-export async function pickStarMoneyCsvFile(): Promise<string | null> {
+export async function pickBankFile(): Promise<string | null> {
   if (!isTauri()) return null
   const { invoke } = await import("@tauri-apps/api/core")
-  return invoke<string | null>("pick_starmoney_csv_file")
+  return invoke<string | null>("pick_bank_file")
 }
 
 /**
- * Opens native Windows folder dialog to choose the StarMoney watch/export directory.
+ * Opens native Windows folder dialog to choose the bank files folder.
  */
-export async function pickStarMoneyWatchDir(): Promise<string | null> {
+export async function pickBankFilesDir(): Promise<string | null> {
   if (!isTauri()) return null
   const { invoke } = await import("@tauri-apps/api/core")
-  return invoke<string | null>("pick_starmoney_watch_dir")
+  return invoke<string | null>("pick_bank_files_dir")
 }
 
 /**
- * Ensures the StarMoney watch directory exists on disk, creating it if necessary.
+ * Ensures the bank files folder exists on disk, creating it if necessary.
  */
-export async function ensureStarMoneyDir(dirPath: string): Promise<boolean> {
+export async function ensureBankFilesDir(dirPath: string): Promise<boolean> {
   if (!isTauri()) return false
   const { invoke } = await import("@tauri-apps/api/core")
-  return invoke<boolean>("ensure_starmoney_dir", { dirPath })
+  return invoke<boolean>("ensure_bank_files_dir", { dirPath })
 }
 
 /**
- * Scans the StarMoney watch directory for all CSV and TXT export files, sorted newest first.
+ * Lists the bank files in the folder (.csv .txt .xml .zip .sta .mt940), newest first, with a 4 KB preview.
  */
-export async function scanStarMoneyDir(dirPath: string): Promise<ScannedExportFile[]> {
+export async function scanBankFilesDir(dirPath: string): Promise<ScannedBankFile[]> {
   if (!isTauri()) return []
   const { invoke } = await import("@tauri-apps/api/core")
-  return invoke<ScannedExportFile[]>("scan_starmoney_dir", { dirPath })
+  return invoke<ScannedBankFile[]>("scan_bank_files_dir", { dirPath })
 }
 
 /**
- * Checks if a StarMoney CSV file exists on disk and returns its size & modified timestamp.
+ * Checks if a bank file exists on disk and returns its size & modified timestamp.
  */
-export async function checkStarMoneyCsvFile(filePath: string): Promise<StarMoneyFileMeta> {
+export async function checkBankFile(filePath: string): Promise<BankFileMeta> {
   if (!isTauri()) return { exists: false, path: filePath }
   const { invoke } = await import("@tauri-apps/api/core")
-  return invoke<StarMoneyFileMeta>("check_starmoney_csv_file", { filePath })
+  return invoke<BankFileMeta>("check_bank_file", { filePath })
 }
 
 /**
- * Reads the bytes and metadata of a StarMoney CSV file.
+ * Reads the bytes and metadata of a bank file.
  */
-export async function readStarMoneyCsvFile(filePath: string): Promise<StarMoneyFileMeta> {
-  if (!isTauri()) throw new Error("readStarMoneyCsvFile only available on desktop")
+export async function readBankFile(filePath: string): Promise<BankFileMeta> {
+  if (!isTauri()) throw new Error("readBankFile only available on desktop")
   const { invoke } = await import("@tauri-apps/api/core")
-  return invoke<StarMoneyFileMeta>("read_starmoney_csv_file", { filePath })
+  return invoke<BankFileMeta>("read_bank_file", { filePath })
 }
 
 /**
- * Saves the local StarMoney bank synchronization config.
+ * Saves this PC's bank files folder settings (bank_files.json).
  */
-export async function saveStarMoneySyncConfig(configJson: string): Promise<void> {
+export async function saveBankFilesConfig(configJson: string): Promise<void> {
   if (!isTauri()) return
   const { invoke } = await import("@tauri-apps/api/core")
-  return invoke<void>("save_starmoney_sync_config", { configJson })
+  return invoke<void>("save_bank_files_config", { configJson })
 }
 
 /**
- * Loads the local StarMoney bank synchronization config.
+ * Loads this PC's bank files folder settings ("" when there are none yet).
  */
-export async function loadStarMoneySyncConfig(): Promise<string> {
-  if (!isTauri()) return "[]"
+export async function loadBankFilesConfig(): Promise<string> {
+  if (!isTauri()) return ""
   const { invoke } = await import("@tauri-apps/api/core")
-  return invoke<string>("load_starmoney_sync_config")
+  return invoke<string>("load_bank_files_config")
+}
+
+/**
+ * Reads the old StarMoney folder sync settings once, to move them over ("" when there are none).
+ */
+export async function loadOldStarMoneySyncConfig(): Promise<string> {
+  if (!isTauri()) return ""
+  const { invoke } = await import("@tauri-apps/api/core")
+  return invoke<string>("load_old_starmoney_sync_config")
 }

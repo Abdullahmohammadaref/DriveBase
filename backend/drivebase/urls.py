@@ -38,6 +38,7 @@ from manager.sync_api import sync_router
 from manager.accounting_api import router as accounting_router
 from manager.einvoice_api import router as einvoice_router
 from manager.documents_api import router as documents_router
+from manager.bank_import_api import router as bank_import_router
 
 
 # Standalone CSRF view with ensure_csrf_cookie decorator
@@ -162,6 +163,7 @@ api.add_router("/sync", sync_router)
 api.add_router("/accounting", accounting_router)
 api.add_router("/", einvoice_router)
 api.add_router("/", documents_router)
+api.add_router("/bank-files", bank_import_router)
 
 urlpatterns = [
     # CSRF endpoint - MUST be outside NinjaAPI to use ensure_csrf_cookie

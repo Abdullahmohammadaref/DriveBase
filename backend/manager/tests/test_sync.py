@@ -160,7 +160,7 @@ class StarMoneyAutoSyncActivityLogTests(BaseTestCase):
         # Check ActivityLog
         log = ActivityLog.objects.filter(
             business=self.business_a,
-            entity_name__icontains="StarMoney Auto-Sync"
+            entity_name__icontains="Bank file auto-import"  # 29 Nov 2026: was "StarMoney Auto-Sync"
         ).first()
         self.assertIsNotNone(log)
         self.assertIsNone(log.user)  # System actor has user=None
@@ -248,7 +248,7 @@ class StarMoneyAutoSyncActivityLogTests(BaseTestCase):
         # Check ActivityLog
         log = ActivityLog.objects.filter(
             business=self.business_a,
-            entity_name__icontains="StarMoney Auto-Sync"
+            entity_name__icontains="Bank file auto-import"  # 29 Nov 2026: was "StarMoney Auto-Sync"
         ).first()
         self.assertIsNotNone(log)
         self.assertIsNone(log.user)  # System actor has user=None

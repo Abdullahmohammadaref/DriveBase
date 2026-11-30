@@ -192,11 +192,15 @@ fn export_disaster_recovery_zip(business_id: u32) -> Result<Option<String>, Stri
   Ok(Some(dest_path.to_string_lossy().to_string()))
 }
 
+// 28 Nov 2026 (bank files, phase 4): the bank files folder holds CAMT (.xml, .zip), MT940 (.sta, .mt940, .txt)
+// and CSV files from any bank. The commands were named after StarMoney before.
+const BANK_FILE_EXTENSIONS: [&str; 6] = ["csv", "txt", "xml", "zip", "sta", "mt940"];
+
 #[tauri::command]
-fn pick_starmoney_csv_file() -> Result<Option<String>, String> {
+fn pick_bank_file() -> Result<Option<String>, String> {
   let file_path = rfd::FileDialog::new()
-    .set_title("Select StarMoney CSV Export File")
-    .add_filter("CSV File (*.csv;*.txt)", &["csv", "txt"])
+    .set_title("Select a bank file")
+    .add_filter("Bank files (*.csv;*.txt;*.xml;*.zip;*.sta;*.mt940)", &BANK_FILE_EXTENSIONS)
     .add_filter("All Files (*.*)", &["*"])
     .pick_file();
 
@@ -204,16 +208,16 @@ fn pick_starmoney_csv_file() -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
-fn pick_starmoney_watch_dir() -> Result<Option<String>, String> {
+fn pick_bank_files_dir() -> Result<Option<String>, String> {
   let folder_path = rfd::FileDialog::new()
-    .set_title("Select StarMoney Export Folder")
+    .set_title("Select the bank files folder")
     .pick_folder();
 
   Ok(folder_path.map(|p| p.to_string_lossy().to_string()))
 }
 
 #[tauri::command]
-fn ensure_starmoney_dir(dir_path: String) -> Result<bool, String> {
+fn ensure_bank_files_dir(dir_path: String) -> Result<bool, String> {
   let path = std::path::Path::new(&dir_path);
   if !path.exists() {
     std::fs::create_dir_all(path).map_err(|e| format!("Failed to create folder: {}", e))?;
@@ -222,7 +226,7 @@ fn ensure_starmoney_dir(dir_path: String) -> Result<bool, String> {
 }
 
 #[tauri::command]
-fn scan_starmoney_dir(dir_path: String) -> Result<Vec<serde_json::Value>, String> {
+fn scan_bank_files_dir(dir_path: String) -> Result<Vec<serde_json::Value>, String> {
   let path = std::path::Path::new(&dir_path);
   if !path.exists() || !path.is_dir() {
     return Ok(Vec::new());
@@ -235,7 +239,7 @@ fn scan_starmoney_dir(dir_path: String) -> Result<Vec<serde_json::Value>, String
       if p.is_file() {
         if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
           let ext_lower = ext.to_lowercase();
-          if ext_lower == "csv" || ext_lower == "txt" {
+          if BANK_FILE_EXTENSIONS.contains(&ext_lower.as_str()) {
             let metadata = entry.metadata().ok();
             let size_bytes = metadata.as_ref().map(|m| m.len()).unwrap_or(0);
             let modified = metadata.as_ref()
@@ -248,9 +252,8 @@ fn scan_starmoney_dir(dir_path: String) -> Result<Vec<serde_json::Value>, String
               .map(|n| n.to_string_lossy().to_string())
               .unwrap_or_default();
 
-            // Read preview (first 4KB) for content-based account matching
-            let preview = std::fs::File::open(&p)
-              .ok()
+            // Read preview (first 4KB) for content-based account matching (a ZIP is compressed: no preview)
+            let preview = if ext_lower == "zip" { None } else { std::fs::File::open(&p).ok() }
               .and_then(|mut f| {
                 use std::io::Read;
                 let mut buf = vec![0u8; 4096];
@@ -285,7 +288,7 @@ fn scan_starmoney_dir(dir_path: String) -> Result<Vec<serde_json::Value>, String
 }
 
 #[tauri::command]
-fn check_starmoney_csv_file(file_path: String) -> Result<serde_json::Value, String> {
+fn check_bank_file(file_path: String) -> Result<serde_json::Value, String> {
   let path = std::path::Path::new(&file_path);
   if !path.exists() {
     return Ok(serde_json::json!({
@@ -311,7 +314,7 @@ fn check_starmoney_csv_file(file_path: String) -> Result<serde_json::Value, Stri
 }
 
 #[tauri::command]
-fn read_starmoney_csv_file(file_path: String) -> Result<serde_json::Value, String> {
+fn read_bank_file(file_path: String) -> Result<serde_json::Value, String> {
   let path = std::path::Path::new(&file_path);
   if !path.exists() {
     return Ok(serde_json::json!({
@@ -339,22 +342,36 @@ fn read_starmoney_csv_file(file_path: String) -> Result<serde_json::Value, Strin
   }))
 }
 
+// Local to this PC: { watch_dir, auto_import, handled: [{ name, size, modified }], moved_from_starmoney }.
+// The bank account rules themselves live on the server.
 #[tauri::command]
-fn save_starmoney_sync_config(config_json: String) -> Result<(), String> {
+fn save_bank_files_config(config_json: String) -> Result<(), String> {
   let cfg_dir = get_drivebase_dir().join("config");
   if !cfg_dir.exists() {
     std::fs::create_dir_all(&cfg_dir).map_err(|e| format!("Failed to create config dir: {}", e))?;
   }
-  let cfg_path = cfg_dir.join("starmoney_sync.json");
+  let cfg_path = cfg_dir.join("bank_files.json");
   std::fs::write(&cfg_path, config_json.as_bytes()).map_err(|e| format!("Failed to write config: {}", e))?;
   Ok(())
 }
 
+/// The config, or "" when this PC has none yet.
 #[tauri::command]
-fn load_starmoney_sync_config() -> Result<String, String> {
+fn load_bank_files_config() -> Result<String, String> {
+  let cfg_path = get_drivebase_dir().join("config").join("bank_files.json");
+  if !cfg_path.exists() {
+    return Ok(String::new());
+  }
+  std::fs::read_to_string(&cfg_path).map_err(|e| format!("Failed to read config: {}", e))
+}
+
+/// Read once, to move the old StarMoney folder sync settings over; the old file is kept as it is.
+/// "" when there is none.
+#[tauri::command]
+fn load_old_starmoney_sync_config() -> Result<String, String> {
   let cfg_path = get_drivebase_dir().join("config").join("starmoney_sync.json");
   if !cfg_path.exists() {
-    return Ok("[]".to_string());
+    return Ok(String::new());
   }
   std::fs::read_to_string(&cfg_path).map_err(|e| format!("Failed to read config: {}", e))
 }
@@ -374,14 +391,15 @@ pub fn run() {
       get_cached_media_files,
       open_local_data_folder,
       export_disaster_recovery_zip,
-      pick_starmoney_csv_file,
-      pick_starmoney_watch_dir,
-      ensure_starmoney_dir,
-      scan_starmoney_dir,
-      check_starmoney_csv_file,
-      read_starmoney_csv_file,
-      save_starmoney_sync_config,
-      load_starmoney_sync_config
+      pick_bank_file,
+      pick_bank_files_dir,
+      ensure_bank_files_dir,
+      scan_bank_files_dir,
+      check_bank_file,
+      read_bank_file,
+      save_bank_files_config,
+      load_bank_files_config,
+      load_old_starmoney_sync_config
     ])
     .setup(|app| {
       if cfg!(debug_assertions) {

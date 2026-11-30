@@ -19,8 +19,6 @@ from django.core.paginator import Paginator
 from typing import Optional
 from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
 from datetime import date
-import pandas
-import io
 import re
 
 from .models import Transaction, Vehicle, Business, Currency, ActivityLog, Category, Subcategory, PaymentMethod
@@ -1013,14 +1011,22 @@ def import_transactions_csv(
     is_auto_sync: bool = Form(False),
 ):
     """
+    Import transactions from a bank file (kept for the upload window and the desktop folder sync).
+
+    Since 28 Nov 2026 this is a thin wrapper over manager.bank_import.service.import_file: the format is found from
+    the file's content, the import itself (keys, matching, saving, activity log) lives in manager/bank_import/.
+    The notes below describe the behaviour, which is unchanged except that identical rows without a bank ID are now
+    counted ("#2", "#3") instead of dropped, and a row with a new bank ID can match a stored row with the same date,
+    amount and name.
+
     Import transactions from a StarMoney CSV export file.
-    
+
     OPTIMIZED for large files (5000+ rows):
     - Pre-loads currencies into memory (avoids N queries)
     - Pre-loads existing transactions as dict for O(1) lookup
     - Uses bulk_create for new transactions + bulk_update for duplicates
     - Wrapped in atomic transaction
-    
+
     UPSERT BEHAVIOR:
     - Hash key = date|amount|counterparty|description (method NOT included)
     - When the file has the bank's booking ID column (camtTxId), that ID is the key instead,
@@ -1028,13 +1034,13 @@ def import_transactions_csv(
     - New rows: bulk_create with assigned internal_id
     - Duplicate rows: bulk_update the method field to the user's current selection
     - This allows users to re-import the same file with a different bank/method
-    
+
     StarMoney Export Format:
     - Encoding: UTF-8
     - Delimiter: Semicolon (;)
     - Decimal: Comma (,) e.g., 1.000,00 or -50,50
     - Thousand separator: Dot (.)
-    
+
     Required Columns (German headers):
     - Buchungstag: Date in DD.MM.YYYY format (e.g., 17.1.2023)
     - Begünstigter/Absender - Name: Counterparty name
@@ -1043,16 +1049,17 @@ def import_transactions_csv(
     - Verwendungszweckzeile 1: Description/purpose
     """
     require_transactions_access(request)
-    from django.db import transaction as db_transaction
-    from django.db.models import Max
-    
+    from .bank_import import service as bank_import_service
+    from .bank_import.rows import BankFileError
+
     business = get_user_business(request)
-    
+
     # =========================================================================
     # Resolve PaymentMethod ID to name
     # The frontend sends the PaymentMethod.id, but we need to store the name
     # =========================================================================
     method_name = None
+    payment_method = None
     if method:
         try:
             payment_method = PaymentMethod.objects.filter(
@@ -1068,427 +1075,32 @@ def import_transactions_csv(
         except (ValueError, TypeError):
             # If method is not a valid ID, use it directly as the name
             method_name = method
-    
-    # =========================================================================
-    # Get current max internal_id (for manual assignment since bulk_create skips save())
-    # =========================================================================
-    current_max_id = Transaction.objects.filter(business=business).aggregate(
-        max_id=Max('internal_id')
-    )['max_id'] or 0
-    
-    # Read and decode file (try utf-8-sig first for BOM handling, then utf-8, then cp1252/latin1 for German ANSI)
+
     try:
         file_content = transactions_file.read()
-        try:
-            csv_text = file_content.decode('utf-8-sig')
-        except UnicodeDecodeError:
-            try:
-                csv_text = file_content.decode('utf-8')
-            except UnicodeDecodeError:
-                csv_text = file_content.decode('cp1252')
     except Exception:
         return 400, ErrorResponse(detail="Please upload a valid CSV file (UTF-8 or ANSI/CP1252 encoded).")
-    
-    # Parse CSV with pandas (semicolon delimiter)
+
     try:
-        data_table = pandas.read_csv(io.StringIO(csv_text), sep=';', dtype=str)
-        data_table = data_table.reset_index(drop=True)
-    except Exception as e:
-        return 400, ErrorResponse(detail=f"Failed to parse CSV: {str(e)}")
-    
-    # Dynamic column mapping to support all StarMoney formats (Standard Umsätze & Giro Individual / CAMT)
-    cols = {str(c).strip(): c for c in data_table.columns}
-
-    # 1. Date column
-    date_col = next((c for c in ['Buchungstag', 'Buchungsdatum', 'Valutadatum', 'Wertstellungsdatum', 'Datum'] if c in cols), None)
-
-    # 2. Amount column
-    amount_col = next((c for c in ['Betrag', 'Betrag (EUR)', 'Umsatz'] if c in cols), None)
-
-    # 3. Currency column
-    currency_col = next((c for c in ['Betrag - Währung', 'Währungbetrag', 'Währung', 'Currency'] if c in cols), None)
-
-    # 4. Counterparty column
-    from_or_to_col = next((c for c in ['Begünstigter/Absender - Name', 'Name', 'Payee', 'Remitter', 'Begünstigter', 'Absender'] if c in cols), None)
-
-    # 5. Description column
-    desc_col = next((c for c in ['Verwendungszweckzeile 1', 'Verwendungszweck', 'Buchungstext', 'Vorgang'] if c in cols), None)
-
-    # 6. The bank's own booking ID (StarMoney 'camtTxId', e.g. 2025-09-09-04.31.22.123456: date and time to the
-    #    microsecond). When present it is the duplicate key, like the original importer in views.py.
-    bank_id_col = next((cols[c] for c in cols if c.lower() == 'camttxid'), None)
-
-    if not date_col or not amount_col:
-        return 400, ErrorResponse(
-            detail=f"CSV file is missing essential transaction columns. Found columns: {', '.join(data_table.columns[:10])}. Expected at least Date ('Buchungstag' or 'Buchungsdatum') and Amount ('Betrag')."
-        )
-    
-    # =========================================================================
-    # OPTIMIZATION: Pre-load data into memory (avoid N queries)
-    # =========================================================================
-    
-    # Pre-load all existing currencies for this business into a dict: {code: "Name (Code)"}
-    currency_cache = {}
-    for c in Currency.objects.filter(business=business, is_active=True):
-        currency_cache[c.code.upper()] = f"{c.name} ({c.code})"
-    
-    # Build hardcoded currency name lookup from Transaction.CURRENCY_CHOICES
-    hardcoded_currencies = {}
-    if hasattr(Transaction, 'CURRENCY_CHOICES'):
-        for name, code in Transaction.CURRENCY_CHOICES:
-            hardcoded_currencies[code] = name
-    
-    # Pre-load all existing transaction unique keys as dict: {hash_key: Transaction object}
-    # This allows us to both detect duplicates AND update them in-place
-    existing_tx_map = {}
-    for tx in Transaction.objects.filter(business=business).only('id', 'datetime', 'method', 'amount'):
-        if tx.datetime:
-            existing_tx_map[tx.datetime] = tx
-    
-    # Also track keys we've seen in the current file (for within-file dedup)
-    seen_keys_in_file = set()
-    # Stored rows (by pk) already matched through their old date|amount|name|purpose key in this import
-    matched_old_rows = set()
-    
-    # =========================================================================
-    # Helper functions (use cached data)
-    # =========================================================================
-    
-    thousands_dots = re.compile(r'^\d{1,3}(\.\d{3})+$')
-
-    def parse_german_amount(amount_str: str, legacy: bool = False) -> Decimal:
-        """Parse German / StarMoney currency format to Decimal.
-
-        legacy=True reproduces the parser used before 25 Nov 2026 (no thousands-dot rule, no rounding
-        to cents); it is only used to recognise rows that were imported and keyed by that parser.
-        """
-        if not amount_str or pandas.isna(amount_str):
-            return Decimal('0')
-        try:
-            s = str(amount_str).strip().strip('\'"')
-            is_negative = s.startswith('-') or s.startswith('–') or s.startswith('—')
-            s = s.lstrip('-–— ')
-            s = s.replace('€', '').replace('EUR', '').replace('$', '').strip()
-            if s.startswith('-') or s.startswith('–') or s.startswith('—'):
-                is_negative = True
-                s = s.lstrip('-–— ')
-            if '.' in s and ',' in s:
-                if s.rfind(',') > s.rfind('.'):
-                    # German standard: 1.234,56 (dot thousands, comma decimal)
-                    s = s.replace('.', '').replace(',', '.')
-                else:
-                    # English / CAMT format: 1,234.56 (comma thousands, dot decimal)
-                    s = s.replace(',', '')
-            elif ',' in s:
-                s = s.replace(',', '.')
-            elif not legacy and thousands_dots.match(s):
-                # "1.234" / "-12.500": German thousands dots without decimals (no euro amount has 3 decimals)
-                s = s.replace('.', '')
-            result = Decimal(s)
-            if not legacy:
-                # Always two decimals, so "50,5" and "50,50" give the same amount and the same duplicate key
-                result = result.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-            return -result if is_negative else result
-        except (InvalidOperation, ValueError):
-            return Decimal('0')
-    
-    def parse_german_date(date_str: str) -> str:
-        """Parse date format (YYYY-MM-DD or DD.MM.YYYY or DD/MM/YYYY) to ISO format."""
-        if not date_str or pandas.isna(date_str):
-            return None
-        try:
-            s = str(date_str).strip().strip('\'"')
-            if '-' in s:
-                parts = s.split('-')
-                if len(parts) == 3:
-                    return f"{int(parts[0]):04d}-{int(parts[1]):02d}-{int(parts[2]):02d}"
-            if '.' in s:
-                parts = s.split('.')
-                if len(parts) == 3:
-                    year = '20' + parts[2] if len(parts[2]) == 2 and int(parts[2]) < 50 else parts[2]
-                    return f"{int(year):04d}-{int(parts[1]):02d}-{int(parts[0]):02d}"
-            if '/' in s:
-                parts = s.split('/')
-                if len(parts) == 3:
-                    year = '20' + parts[2] if len(parts[2]) == 2 and int(parts[2]) < 50 else parts[2]
-                    return f"{int(year):04d}-{int(parts[1]):02d}-{int(parts[0]):02d}"
-            return None
-        except (ValueError, IndexError):
-            return None
-    
-    # Track currencies that need to be created
-    currencies_to_create = {}  # {code: Currency object}
-    
-    def get_currency_label(code: str) -> str:
-        """Get currency label from cache or prepare for creation."""
-        if not code or pandas.isna(code):
-            return currency_cache.get('EUR', 'EUR')
-        
-        code = str(code).strip().upper()
-        
-        # Check cache first
-        if code in currency_cache:
-            return currency_cache[code]
-        
-        # Check if we're already planning to create this currency
-        if code in currencies_to_create:
-            c = currencies_to_create[code]
-            return f"{c.name} ({c.code})"
-        
-        # Need to create - prepare the object (will bulk create later)
-        currency_name = hardcoded_currencies.get(code, code)
-        new_currency = Currency(
+        outcome = bank_import_service.import_file(
             business=business,
-            name=currency_name,
-            code=code,
-            is_active=True
+            user=getattr(request, 'user', None),
+            data=file_content,
+            filename=getattr(transactions_file, 'name', '') or '',
+            payment_method=payment_method,
+            method_name=method_name,
+            source="folder" if is_auto_sync else "upload",
+            is_auto_sync=is_auto_sync,
         )
-        currencies_to_create[code] = new_currency
-        
-        # Return the label we'll use
-        label = f"{currency_name} ({code})"
-        currency_cache[code] = label  # Add to cache for future lookups in same batch
-        return label
-    
-    # =========================================================================
-    # Process rows: sort into to_create and to_update lists
-    # =========================================================================
-    
-    transactions_to_create = []
-    transactions_to_update = []  # Existing DB transactions that need method updated
-    created_count = 0
-    updated_count = 0
-    skipped_count = 0
-    error_count = 0
-    error_details = []
-    
-    for index, row in data_table.iterrows():
-        try:
-            # Extract values dynamically from resolved columns
-            date_str = row.get(date_col, '') if date_col else ''
-            
-            # Counterparty: try resolved column or common fallbacks
-            from_or_to = ''
-            if from_or_to_col and row.get(from_or_to_col):
-                from_or_to = row.get(from_or_to_col)
-            elif row.get('Name'):
-                from_or_to = row.get('Name')
-            elif row.get('Payee'):
-                from_or_to = row.get('Payee')
-            elif row.get('Remitter'):
-                from_or_to = row.get('Remitter')
-            
-            amount_str = row.get(amount_col, '') if amount_col else ''
-            currency_code = (row.get(currency_col) if currency_col else None) or 'EUR'
-            
-            # Description / Purpose: try resolved column or common fallbacks
-            description = ''
-            if desc_col and row.get(desc_col):
-                description = row.get(desc_col)
-            elif row.get('Verwendungszweck'):
-                description = row.get('Verwendungszweck')
-            elif row.get('Buchungstext'):
-                description = row.get('Buchungstext')
-            
-            # Parse values
-            parsed_date = parse_german_date(date_str)
-            parsed_amount = parse_german_amount(amount_str)
-            currency_label = get_currency_label(currency_code)
-            
-            # Clean strings
-            from_or_to = str(from_or_to).strip() if from_or_to and pandas.notna(from_or_to) else ''
-            description = str(description).strip() if description and pandas.notna(description) else ''
-            
-            # Validate
-            if not parsed_date:
-                error_details.append(f"Row {index + 2}: Invalid date '{date_str}'")
-                error_count += 1
-                continue
-            
-            if parsed_amount == Decimal('0') and amount_str and str(amount_str).strip() not in ['0', '0,00', '0.00']:
-                error_details.append(f"Row {index + 2}: Failed to parse amount '{amount_str}'")
-                error_count += 1
-                continue
-            
-            # Create unique key for duplicate detection
-            # IMPORTANT: method is NOT included in the hash so re-importing
-            # with a different payment method updates existing records
-            composite_key = f"{parsed_date}|{parsed_amount}|{from_or_to}|{description[:50]}"
-            # Rows imported before 25 Nov 2026 were keyed with the amount exactly as the old parser read it
-            # (e.g. "-50.5", "12500", "1.234"); look those keys up too so re-importing a file does not add them again
-            legacy_key = f"{parsed_date}|{parse_german_amount(amount_str, legacy=True)}|{from_or_to}|{description[:50]}"
-
-            bank_id = row.get(bank_id_col) if bank_id_col else None
-            bank_id = str(bank_id).strip() if bank_id is not None and pandas.notna(bank_id) else ''
-
-            existing_tx = None
-            if bank_id:
-                # Key = the bank's booking ID; the amount is a safety check. The same ID with another amount is
-                # not treated as the same booking (stored under "ID|amount" so both rows are kept).
-                unique_key = bank_id
-                by_id = existing_tx_map.get(bank_id)
-                if by_id is not None and by_id.amount != parsed_amount:
-                    unique_key = f"{bank_id}|{parsed_amount}"
-                    by_id = existing_tx_map.get(unique_key)
-                if unique_key in seen_keys_in_file:
-                    skipped_count += 1
-                    continue
-                seen_keys_in_file.add(unique_key)
-                existing_tx = by_id
-                if existing_tx is None:
-                    # Rows imported earlier by this importer are stored under the date|amount|name|purpose key.
-                    # Each such row is matched once only, so two identical bookings with different bank IDs
-                    # do not both match the same stored row.
-                    for old_key in (composite_key, legacy_key):
-                        candidate = existing_tx_map.get(old_key)
-                        if candidate is not None and candidate.pk and candidate.pk not in matched_old_rows:
-                            matched_old_rows.add(candidate.pk)
-                            existing_tx = candidate
-                            break
-            else:
-                unique_key = composite_key
-                # Skip within-file duplicates (same row appearing twice in the CSV)
-                if unique_key in seen_keys_in_file:
-                    skipped_count += 1
-                    continue
-                seen_keys_in_file.add(unique_key)
-
-                # Check if this transaction already exists in the database
-                existing_tx = existing_tx_map.get(unique_key) or existing_tx_map.get(legacy_key)
-            
-            if existing_tx:
-                # DUPLICATE FOUND — update the method field on the existing record
-                if existing_tx.method != method_name:
-                    existing_tx.method = method_name
-                    transactions_to_update.append(existing_tx)
-                    updated_count += 1
-                else:
-                    # Same method, nothing to change
-                    skipped_count += 1
-            else:
-                # NEW TRANSACTION — prepare for bulk_create
-                current_max_id += 1
-                
-                new_tx = Transaction(
-                    business=business,
-                    internal_id=current_max_id,  # Manually assign since bulk_create skips save()
-                    status="review_required",
-                    datetime=unique_key,
-                    method=method_name,  # Use resolved PaymentMethod name, not ID
-                    amount=parsed_amount,
-                    date=parsed_date,
-                    description=description,
-                    currency=currency_label,
-                    from_or_to=from_or_to,
-                    tax=None,
-                    category=None,
-                    subcategory=None,
-                    vehicle=None,
-                    internal_comments='',
-                )
-                transactions_to_create.append(new_tx)
-                # Add to map so subsequent rows in same file can detect it
-                existing_tx_map[unique_key] = new_tx
-                created_count += 1
-            
-        except Exception as e:
-            logger.warning("Bank import: row %s skipped: %s", index + 2, e)
-            error_details.append(f"Row {index + 2}: {str(e)}")
-            error_count += 1
-            continue
-    
-    # =========================================================================
-    # Bulk create + bulk update in atomic transaction
-    # =========================================================================
-    
-    try:
-        with db_transaction.atomic():
-            # First, create any new currencies
-            if currencies_to_create:
-                Currency.objects.bulk_create(list(currencies_to_create.values()))
-            
-            # Bulk CREATE new transactions in batches of 1000
-            if transactions_to_create:
-                # 27 Nov 2026 (B9): number the new rows here, inside the transaction (SQLite holds the write
-                # lock from its start), so a car or bank row saved during the import cannot take the same number
-                highest = Transaction.objects.filter(business=business).aggregate(m=Max('internal_id'))['m'] or 0
-                for offset, new_tx in enumerate(transactions_to_create, start=1):
-                    new_tx.internal_id = highest + offset
-                batch_size = 1000
-                for i in range(0, len(transactions_to_create), batch_size):
-                    batch = transactions_to_create[i:i + batch_size]
-                    Transaction.objects.bulk_create(batch)
-            
-            # Bulk UPDATE existing transactions' method in batches of 1000
-            if transactions_to_update:
-                batch_size = 1000
-                for i in range(0, len(transactions_to_update), batch_size):
-                    batch = transactions_to_update[i:i + batch_size]
-                    Transaction.objects.bulk_update(batch, ['method'])
-                    
-    except Exception as e:
-        logger.exception("Bank import: saving the rows failed")
-        return 400, ErrorResponse(detail=f"Failed to save transactions: {str(e)}")
-    
-    # Build result message
-    parts = []
-    if created_count > 0:
-        parts.append(f"{created_count} created")
-    if updated_count > 0:
-        parts.append(f"{updated_count} updated (method)")
-    if skipped_count > 0:
-        parts.append(f"{skipped_count} unchanged")
-    if error_count > 0:
-        parts.append(f"{error_count} errors")
-    
-    message = f"Import completed: {', '.join(parts) if parts else 'no changes'}"
-    if error_count > 0 and error_details[:5]:
-        message += f". First errors: {'; '.join(error_details[:5])}"
-
-    # =========================================================================
-    # Activity Logging (distinguishes System vs User)
-    # =========================================================================
-    if created_count > 0 or updated_count > 0:
-        try:
-            from .models import ActivityLog
-            import json
-
-            # If automated background sync, record under System (user=None). Otherwise use current user.
-            log_user = None if is_auto_sync else getattr(request, 'user', None)
-            file_display_name = getattr(transactions_file, 'name', 'StarMoney CSV')
-            log_entity_name = f"StarMoney Auto-Sync: {method_name}" if is_auto_sync else f"StarMoney Import: {method_name}"
-            actor_name = "System" if is_auto_sync else (getattr(log_user, 'username', 'User') if log_user else "System")
-
-            log_details = {
-                "en": f"{actor_name} imported {created_count} new transaction(s) ({skipped_count} skipped/duplicate, {updated_count} updated) from {file_display_name} for {method_name}.",
-                "de": f"{actor_name} hat {created_count} neue Transaktion(en) ({skipped_count} übersprungen/Duplikat, {updated_count} aktualisiert) aus {file_display_name} für {method_name} importiert.",
-                "source": "starmoney_auto_sync" if is_auto_sync else "starmoney_manual_import",
-                "file": file_display_name,
-                "bank": method_name,
-                "created": created_count,
-                "updated": updated_count,
-                "skipped": skipped_count,
-                "errors": error_count,
-            }
-
-            ActivityLog.objects.create(
-                business=business,
-                user=log_user,
-                action='create',
-                entity_type='transaction',
-                entity_id=None,
-                entity_name=log_entity_name,
-                details=json.dumps(log_details, ensure_ascii=False)
-            )
-        except Exception as log_ex:
-            logger.warning("Bank import: activity log not saved: %s", log_ex)
+    except BankFileError as e:
+        return 400, ErrorResponse(detail=e.detail)
 
     return 200, ImportTransactionsResponse(
         success=True,
-        message=message,
-        created_count=created_count,
-        updated_count=updated_count,
-        error_count=error_count
+        message=outcome.message,
+        created_count=outcome.created_count,
+        updated_count=outcome.updated_count,
+        error_count=outcome.error_count
     )
 
 
