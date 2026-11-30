@@ -83,12 +83,11 @@ def transaction_text(tx):
 
 
 def transaction_category(tx):
-    if tx.category_fk_id:
-        name = tx.category_fk.name
-        if tx.subcategory_fk_id:
-            name += f" / {tx.subcategory_fk.name}"
-        return name
-    return tx.get_category_display() if tx.category else ""
+    cat = tx.category_fk.name if tx.category_fk_id else (tx.get_category_display() if tx.category else "")
+    sub = tx.subcategory_fk.name if tx.subcategory_fk_id else (tx.subcategory or "")
+    if cat and sub:
+        return f"{cat} / {sub}"
+    return cat
 
 
 def vehicle_name(vehicle):

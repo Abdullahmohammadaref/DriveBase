@@ -49,13 +49,14 @@ interface TransactionFormProps {
  */
 interface SubcategorySelectProps {
     categoryId: number | undefined
+    currentSubcategoryId?: number | null
     value: number | null
     onChange: (value: number | null, name?: string) => void
 }
 
-function SubcategorySelect({ categoryId, value, onChange }: SubcategorySelectProps) {
+function SubcategorySelect({ categoryId, currentSubcategoryId, value, onChange }: SubcategorySelectProps) {
     const { t } = useTranslation()
-    const { data: subcategoriesData, isLoading } = useSubcategories(categoryId)
+    const { data: subcategoriesData, isLoading } = useSubcategories(categoryId, currentSubcategoryId)
 
     // Convert subcategories to options format for DynamicSelect
     const options = subcategoriesData?.subcategories?.map((s) => ({
@@ -164,8 +165,11 @@ export function TransactionForm({
     // Validation error state
     const [validationErrors, setValidationErrors] = useState<Record<string, string>>({})
 
-    // Fetch choices from API
-    const { data: choices, isLoading: choicesLoading } = useTransactionChoices()
+    // Fetch choices from API (keeping inactive choice IDs visible while editing existing rows)
+    const { data: choices, isLoading: choicesLoading } = useTransactionChoices(
+        initialData?.category_id ?? null,
+        initialData?.payment_method_id ?? null,
+    )
     // Fetch vehicle choices (shared choices with payment_methods scoping and tax_percentages)
     const { data: vehicleChoices } = useChoices()
 
@@ -227,7 +231,10 @@ export function TransactionForm({
         name: `${t.name} (${t.percentage}%)`,  // Format: "VAT (19%)"
         percentage: t.percentage,  // Keep for calculations
     })) ?? [], [vehicleChoices?.tax_percentages])
-    const { data: subcategoriesData } = useSubcategories(categoryId ?? undefined)
+    const { data: subcategoriesData } = useSubcategories(
+        categoryId ?? undefined,
+        initialData?.subcategory_id ?? null,
+    )
 
     // Layout logic
     // DEACTIVATED: Split view in TransactionForm.
@@ -249,7 +256,9 @@ export function TransactionForm({
 
                 setFormData({
                     category: initialData.category || "",
+                    category_id: initialData.category_id ?? undefined,
                     subcategory: initialData.subcategory || "",
+                    subcategory_id: initialData.subcategory_id ?? undefined,
                     vehicle_id: initialData.vehicle_internal_id || undefined,  // Use internal_id for vehicle reference
                     amount: initialData.amount !== undefined && initialData.amount !== null ? parseFloat(String(initialData.amount)) : undefined,
                     currency: initialData.currency || "EUR",
@@ -283,8 +292,12 @@ export function TransactionForm({
             if (initialData.internal_id !== lastDropdownsInitIdRef.current) {
                 lastDropdownsInitIdRef.current = initialData.internal_id ?? null
 
-                // Match category by name
-                const matchedCategory = categoryOptions.find(c => c.name === initialData.category)
+                // Match category by authoritative FK ID first, falling back to name
+                const matchedCategory =
+                    (initialData.category_id
+                        ? categoryOptions.find(c => c.id === initialData.category_id)
+                        : undefined) ||
+                    categoryOptions.find(c => c.name === initialData.category)
                 setCategoryId(matchedCategory ? matchedCategory.id : null)
 
                 // Match method by resolved ID
@@ -337,8 +350,12 @@ export function TransactionForm({
     useEffect(() => {
         if (mode === "edit" && initialData && subcategoriesData?.subcategories && categoryId) {
             if (initialData.internal_id !== lastSubcategoryInitIdRef.current) {
-                // Match subcategory by name
-                const matchedSubcategory = subcategoriesData.subcategories.find(s => s.name === initialData.subcategory)
+                // Match subcategory by authoritative FK ID first, falling back to name
+                const matchedSubcategory =
+                    (initialData.subcategory_id
+                        ? subcategoriesData.subcategories.find(s => s.id === initialData.subcategory_id)
+                        : undefined) ||
+                    subcategoriesData.subcategories.find(s => s.name === initialData.subcategory)
                 if (matchedSubcategory) {
                     setSubcategoryId(matchedSubcategory.id)
                     lastSubcategoryInitIdRef.current = initialData.internal_id ?? null
@@ -802,16 +819,18 @@ export function TransactionForm({
                                                 clearError("category")
                                                 // Reset subcategory when category changes
                                                 setSubcategoryId(null)
-                                                // Also update formData with category name for backend
+                                                // Keep both ID and name in sync
                                                 const category = categoryOptions.find(c => c.id === id)
                                                 const categoryName = category?.name || ""
                                                 setFormData(prev => ({
                                                     ...prev,
                                                     category: categoryName,
+                                                    category_id: id ?? null,
                                                     subcategory: "",
+                                                    subcategory_id: null,
                                                 }))
                                                 // Trigger immediate auto-save for dropdown
-                                                handleAutoSave({ category: categoryName, subcategory: "" })
+                                                handleAutoSave({ category: categoryName, category_id: id ?? null, subcategory: "", subcategory_id: null })
                                             }}
                                             placeholder={t("transactions.form.selectCategory", "Select category")}
                                             allowCreate={true}
@@ -823,9 +842,11 @@ export function TransactionForm({
                                                 setFormData(prev => ({
                                                     ...prev,
                                                     category: item.name,
+                                                    category_id: item.id,
                                                     subcategory: "",
+                                                    subcategory_id: null,
                                                 }))
-                                                handleAutoSave({ category: item.name, subcategory: "" })
+                                                handleAutoSave({ category: item.name, category_id: item.id, subcategory: "", subcategory_id: null })
                                             }}
                                         />
                                         {validationErrors.category && (
@@ -837,18 +858,19 @@ export function TransactionForm({
                                     <div className="space-y-2">
                                         <SubcategorySelect
                                             categoryId={categoryId ?? undefined}
+                                            currentSubcategoryId={initialData?.subcategory_id ?? null}
                                             value={subcategoryId}
                                             onChange={(id, name) => {
                                                 setSubcategoryId(id)
                                                 clearError("subcategory")
-                                                // Update formData with subcategory name for backend
                                                 const subcategoryName = name || ""
                                                 setFormData(prev => ({
                                                     ...prev,
                                                     subcategory: subcategoryName,
+                                                    subcategory_id: id ?? null,
                                                 }))
                                                 // Trigger immediate auto-save for dropdown
-                                                handleAutoSave({ subcategory: subcategoryName })
+                                                handleAutoSave({ subcategory: subcategoryName, subcategory_id: id ?? null })
                                             }}
                                         />
                                         {validationErrors.subcategory && (

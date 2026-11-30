@@ -99,11 +99,20 @@ export function useTransaction(internalId: number | undefined) {
 /**
  * Fetch all choices for transaction form dropdowns
  */
-export function useTransactionChoices() {
+export function useTransactionChoices(
+    currentCategoryId?: number | null,
+    currentMethodId?: number | null,
+) {
     return useQuery({
-        queryKey: transactionKeys.choices(),
+        queryKey: [...transactionKeys.choices(), currentCategoryId ?? null, currentMethodId ?? null] as const,
         queryFn: async (): Promise<TransactionChoices> => {
-            const response = await api.get<TransactionChoices>("/transactions/choices")
+            const params = new URLSearchParams()
+            if (currentCategoryId) params.set("current_category_id", String(currentCategoryId))
+            if (currentMethodId) params.set("current_method_id", String(currentMethodId))
+            const qs = params.toString()
+            const response = await api.get<TransactionChoices>(
+                qs ? `/transactions/choices?${qs}` : "/transactions/choices"
+            )
             return response.data
         },
         staleTime: 1000 * 60 * 5, // 5 minutes
@@ -113,12 +122,15 @@ export function useTransactionChoices() {
 /**
  * Fetch subcategories for a specific category by ID
  */
-export function useSubcategories(categoryId: number | undefined) {
+export function useSubcategories(categoryId: number | undefined, currentSubcategoryId?: number | null) {
     return useQuery({
-        queryKey: transactionKeys.subcategories(categoryId?.toString() || ""),
+        queryKey: [...transactionKeys.subcategories(categoryId?.toString() || ""), currentSubcategoryId ?? null] as const,
         queryFn: async (): Promise<SubcategoriesResponse> => {
+            const qs = currentSubcategoryId
+                ? `?current_subcategory_id=${currentSubcategoryId}`
+                : ""
             const response = await api.get<SubcategoriesResponse>(
-                `/transactions/subcategories/${categoryId}`
+                `/transactions/subcategories/${categoryId}${qs}`
             )
             return response.data
         },
