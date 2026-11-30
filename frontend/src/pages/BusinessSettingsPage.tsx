@@ -9,7 +9,7 @@ import { StickyFooter } from "@/components/StickyFooter"
 import { VehicleImageUpload } from "@/components/vehicles/VehicleImageUpload"
 import MobileDeSettingsCard from "@/components/settings/MobileDeSettingsCard"
 import DataSovereigntyCard from "@/components/settings/DataSovereigntyCard"
-import StarMoneySyncSettingsCard from "@/components/settings/StarMoneySyncSettingsCard"
+import BankFilesSettingsCard from "@/components/settings/BankFilesSettingsCard"
 import DocumentSetupCard from "@/components/settings/documents/DocumentSetupCard"
 import DocumentFieldsCard from "@/components/settings/documents/DocumentFieldsCard"
 import BrandKitCard from "@/components/settings/documents/BrandKitCard"
@@ -541,8 +541,8 @@ export default function BusinessSettingsPage() {
             <DocumentSetupCard />
             <DocumentFieldsCard />
 
-            {/* StarMoney Automated Bank CSV Sync Card */}
-            <StarMoneySyncSettingsCard />
+            {/* Bank files (28 Nov 2026): bank account rules, saved CSV formats, the desktop bank files folder */}
+            <BankFilesSettingsCard />
 
             {/* Local Data Sovereignty & Offline Backup Card */}
             <DataSovereigntyCard />

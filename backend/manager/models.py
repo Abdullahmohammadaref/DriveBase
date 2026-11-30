@@ -2707,3 +2707,113 @@ class DocumentBrandKit(models.Model):
 
     def __str__(self):
         return f"{self.business} Brand Kit"
+
+
+# =============================================================================
+# Bank files (plan: .agents/artifacts/bank-file-import/BANK_FILE_IMPORT_PLAN.md, Part D). New tables only:
+# migration 0081 imports the real Business model, so Business gets no new columns.
+# =============================================================================
+
+class BankAccountRule(models.Model):
+    """How the bank files of one bank account (a PaymentMethod, e.g. "Sparkasse") are recognised."""
+    business = models.ForeignKey(
+        Business, on_delete=models.CASCADE, related_name='bank_account_rules', verbose_name=_('business'),
+    )
+    payment_method = models.ForeignKey(
+        PaymentMethod, on_delete=models.CASCADE, related_name='bank_account_rules', verbose_name=_('bank account'),
+    )
+    # IBANs / account numbers, comma separated, normalised (no spaces, upper case)
+    account_ids = models.TextField(_('account numbers'), blank=True, default='')
+    # Words that identify the account in a file name, comma separated
+    name_words = models.TextField(_('name words'), blank=True, default='')
+    # Desktop folder: new files of this account are imported automatically
+    is_active = models.BooleanField(_('active'), default=False)
+    created_at = models.DateTimeField(_('created at'), auto_now_add=True)
+    updated_at = models.DateTimeField(_('updated at'), auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['business', 'payment_method'], name='bank_account_rule_one_per_method'),
+        ]
+        verbose_name = _('bank account rule')
+        verbose_name_plural = _('bank account rules')
+
+    def __str__(self):
+        return f"{self.payment_method} ({self.account_ids or self.name_words})"
+
+
+class BankFileFormat(models.Model):
+    """A CSV bank file format the user taught once; recognised again by its header row."""
+    business = models.ForeignKey(
+        Business, on_delete=models.CASCADE, related_name='bank_file_formats', verbose_name=_('business'),
+    )
+    name = models.CharField(_('name'), max_length=100)
+    # Hash of the normalised header row
+    header_fingerprint = models.CharField(_('header fingerprint'), max_length=64)
+    headers = models.JSONField(_('headers'), default=list, blank=True)
+    # Encoding, separator, header row, date format, decimal mark, column roles
+    settings = models.JSONField(_('settings'), default=dict, blank=True)
+    # For formats without account information: the bank account its files belong to
+    payment_method = models.ForeignKey(
+        PaymentMethod, on_delete=models.SET_NULL, null=True, blank=True, related_name='bank_file_formats',
+        verbose_name=_('bank account'),
+    )
+    created_by = models.ForeignKey(
+        'User', on_delete=models.SET_NULL, null=True, blank=True, related_name='+', verbose_name=_('created by'),
+    )
+    created_at = models.DateTimeField(_('created at'), auto_now_add=True)
+    updated_at = models.DateTimeField(_('updated at'), auto_now=True)
+
+    class Meta:
+        ordering = ['name']
+        constraints = [
+            models.UniqueConstraint(fields=['business', 'header_fingerprint'], name='bank_file_format_one_per_header'),
+        ]
+        verbose_name = _('bank file format')
+        verbose_name_plural = _('bank file formats')
+
+    def __str__(self):
+        return self.name
+
+
+class BankFileImport(models.Model):
+    """One bank file that was imported or skipped (history, and "already handled" for the desktop folder)."""
+    STATUS_CHOICES = [
+        ('imported', _('Imported')),
+        ('skipped', _('Skipped')),
+    ]
+    SOURCE_CHOICES = [
+        ('upload', _('Upload')),
+        ('folder', _('Bank files folder')),
+    ]
+
+    business = models.ForeignKey(
+        Business, on_delete=models.CASCADE, related_name='bank_file_imports', verbose_name=_('business'),
+    )
+    file_name = models.CharField(_('file name'), max_length=255, blank=True, default='')
+    sha256 = models.CharField(_('SHA-256'), max_length=64)
+    # camt, mt940, starmoney_csv, csv:<format id>
+    format_key = models.CharField(_('format'), max_length=50, blank=True, default='')
+    payment_method = models.ForeignKey(
+        PaymentMethod, on_delete=models.SET_NULL, null=True, blank=True, related_name='bank_file_imports',
+        verbose_name=_('bank account'),
+    )
+    source = models.CharField(_('source'), max_length=10, choices=SOURCE_CHOICES, default='upload')
+    status = models.CharField(_('status'), max_length=10, choices=STATUS_CHOICES, default='imported')
+    created_count = models.PositiveIntegerField(_('created'), default=0)
+    updated_count = models.PositiveIntegerField(_('updated'), default=0)
+    skipped_count = models.PositiveIntegerField(_('unchanged'), default=0)
+    error_count = models.PositiveIntegerField(_('errors'), default=0)
+    imported_by = models.ForeignKey(
+        'User', on_delete=models.SET_NULL, null=True, blank=True, related_name='+', verbose_name=_('imported by'),
+    )
+    imported_at = models.DateTimeField(_('imported at'), default=timezone.now)
+
+    class Meta:
+        ordering = ['-imported_at']
+        indexes = [models.Index(fields=['business', 'sha256'], name='bank_file_import_sha256')]
+        verbose_name = _('bank file import')
+        verbose_name_plural = _('bank file imports')
+
+    def __str__(self):
+        return f"{self.file_name} ({self.status})"

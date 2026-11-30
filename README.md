@@ -46,7 +46,8 @@ The system is **multi-tenant**: each business operates in its own isolated data 
 - Record buy/sell transactions with categorization and subcategories
 - Configurable payment methods, currencies, and tax rates
 - Commission tracking on sales
-- CSV bank statement import
+- Bank file import: CAMT (camt.052/053, XML or ZIP), MT940 and any CSV (a new CSV format is taught once on a teach screen with a live preview, then recognised by its header row). The app finds the format and the bank account by itself; identical bookings are counted, never dropped, and re-imports or format switches add nothing twice
+- Desktop app: new files in the bank files folder are imported automatically per bank account (rules shared by all PCs on the server)
 - Gross/net/tax financial summaries
 - Transaction PDF export
 
@@ -167,6 +168,8 @@ drivebase/
 │   │   ├── einvoice_api.py  # E-invoices (ZUGFeRD) for German company buyers
 │   │   ├── documents_api.py # Dealer documents (PDF/Word forms, Brand-Kit invoices, Prompt-at-Print, saved copies)
 │   │   ├── documents/       # Dealer documents logic (values, Brand-Kit invoice engine, PDF forms, Word hardening, service, SaaS seeder)
+│   │   ├── bank_import_api.py # Bank files: inspect, import, saved CSV formats, bank account rules
+│   │   ├── bank_import/     # Bank files logic (CAMT, MT940, CSV + guessing, detection, duplicate keys, service)
 │   │   ├── settings_api.py  # Business settings API
 │   │   ├── schemas.py       # Pydantic schemas
 │   │   ├── pdf_generators/  # PDF generators (private, gitignored)
@@ -190,8 +193,19 @@ drivebase/
     │   ├── lib/              # API client, auth context, i18n, utils
     │   ├── types/            # TypeScript interfaces
     │   └── locales/          # Translation JSONs (de, en, tr, ar)
+    ├── src-tauri/            # Desktop app (Tauri, Rust)
     └── package.json
 ```
+
+### Desktop app (Tauri, `frontend/src-tauri/`)
+
+The desktop app ships the same frontend with a few Rust commands. Bank files folder (28 Nov 2026; these were named after
+StarMoney before): `pick_bank_files_dir`, `ensure_bank_files_dir`, `scan_bank_files_dir` (lists
+`.csv .txt .xml .zip .sta .mt940`, newest first, with a 4 KB preview), `read_bank_file`, `check_bank_file`,
+`pick_bank_file`, `save_bank_files_config` / `load_bank_files_config` (`%APPDATA%\DriveBase\config\bank_files.json`:
+the folder, automatic import on/off, the files this PC has handled) and `load_old_starmoney_sync_config` (read once to
+move the old StarMoney folder settings over; the old file is kept). The folder logic is in
+`frontend/src/hooks/useBankFileSync.ts`; the bank account rules themselves live on the server.
 
 ---
 
@@ -275,7 +289,8 @@ The REST API is built with **Django Ninja** and mounted at `/api/`. All endpoint
 |---|---|---|
 | `/api/auth/` | `auth_api.py` | Login, logout, password reset, email verification, polling |
 | `/api/vehicles/` | `vehicle_api.py` | Vehicle CRUD operations |
-| `/api/transactions/` | `transaction_api.py` | Transaction CRUD, financial summaries, CSV import |
+| `/api/transactions/` | `transaction_api.py` | Transaction CRUD, financial summaries; `import/csv/` kept for older desktop builds (now any bank file) |
+| `/api/bank-files/` | `bank_import_api.py` | Bank files: `inspect`, `import`, saved CSV `formats` (+ `formats/preview`), bank account rules (`accounts`), `handled` / `skip` for the desktop folder |
 | `/api/settings/` | `settings_api.py` | Business settings, user management, branches |
 | `/api/activity-logs/` | `activity_logs_api.py` | Activity log retrieval |
 | `/api/vehicles/{id}/e-invoices` | `einvoice_api.py` | E-invoice status, draft preview, issue, download, cancel |
@@ -331,6 +346,9 @@ Business (tenant root)
 │   ├── buy_payment_method / sale_payment_method (FK → PaymentMethod)
 │   └── vehicle_type, body_type, color, fuel_type, damage_type, doors (FKs)
 ├── Dynamic Choices[] (PaymentMethod, VehicleType, BodyType, Make, etc.)
+├── BankAccountRule[] (how one bank account's files are recognised; FK → PaymentMethod)
+├── BankFileFormat[] (CSV formats taught once, by header row)
+├── BankFileImport[] (import history; "already handled" by SHA-256)
 ├── AuthActionRequest[] (auth flows)
 └── ActivityLog[] (audit trail)
 ```
@@ -410,6 +428,7 @@ python manage.py test manager.tests.test_security    # Security & RBAC tests
 | `test_api.py` | CRUD operations, response codes, data validation |
 | `test_models.py` | Auto-ID generation, computed properties, financial calculations |
 | `test_security.py` | Multi-tenant isolation, RBAC enforcement, CSRF protection |
+| `test_bank_import.py` | Bank files: StarMoney CSV unchanged, counting identical rows, CAMT/MT940/ZIP (incl. unsafe XML, ZIP limits), detection, CSV guessing, saved formats, bank account rules, tenant isolation |
 
 ---
 

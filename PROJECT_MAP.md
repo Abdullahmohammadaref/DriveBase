@@ -58,7 +58,7 @@ This is the **only Django app**. All models, APIs, and views live here.
 
 | File | Purpose | Key Contents |
 |---|---|---|
-| `models.py` | **ALL data models** (1,870+ lines) | `Business`, `Branch`, `User`, `LegalEntity`, `Vehicle`, `Transaction`, `AuthActionRequest`, `ActivityLog`, `KeyNumber`, `SaleInvoiceCounter` (highest invoice number per business), `CashBookSettings` (cash payment method and opening balance per business), `EInvoice` (issued e-invoices and cancellations; file kept in the database, never changed or deleted), dealer documents: `DocumentTemplate`, `DocumentTemplateFile` (uploaded PDF forms with history, in the database), `DocumentField`, `DocumentButton` + `DocumentButtonItem`, `SavedDocument` (first printed copy), `DocumentCountryRegion` (country → Germany/EU/outside EU) + 11 dynamic choice models (`PaymentMethod`, `VehicleType`, `BodyType`, `Make`, `VehicleModel`, `Color`, `FuelType`, `DamageType`, `DoorsChoice`, `TaxPercentage`, `Category`, `Subcategory`, `Currency`) |
+| `models.py` | **ALL data models** (1,870+ lines) | `Business`, `Branch`, `User`, `LegalEntity`, `Vehicle`, `Transaction`, `AuthActionRequest`, `ActivityLog`, `KeyNumber`, `SaleInvoiceCounter` (highest invoice number per business), `CashBookSettings` (cash payment method and opening balance per business), `EInvoice` (issued e-invoices and cancellations; file kept in the database, never changed or deleted), dealer documents: `DocumentTemplate`, `DocumentTemplateFile` (uploaded PDF forms with history, in the database), `DocumentField`, `DocumentButton` + `DocumentButtonItem`, `SavedDocument` (first printed copy), `DocumentCountryRegion` (country → Germany/EU/outside EU), bank files: `BankAccountRule` (account numbers / file-name words / folder switch per payment method), `BankFileFormat` (CSV formats taught once, by header-row fingerprint), `BankFileImport` (import history, SHA-256 "already handled") + 11 dynamic choice models (`PaymentMethod`, `VehicleType`, `BodyType`, `Make`, `VehicleModel`, `Color`, `FuelType`, `DamageType`, `DoorsChoice`, `TaxPercentage`, `Category`, `Subcategory`, `Currency`) |
 | `migrations/` | Django migration files | Auto-generated — never edit applied migrations |
 
 #### API Layer (Django Ninja)
@@ -68,7 +68,8 @@ This is the **only Django app**. All models, APIs, and views live here.
 | `api.py` | Core API — legal entities, dynamic choices, PDF generation | `/api/legal-entities/`, `/api/choices/`, `/api/pdf/` |
 | `auth_api.py` | Authentication — login, logout, password reset, email verification | `/api/auth/login/`, `/api/auth/poll-status/`, `/api/auth/approve/` |
 | `vehicle_api.py` | Vehicle CRUD operations | `/api/vehicles/` |
-| `transaction_api.py` | Transaction CRUD + financial summaries + CSV import | `/api/transactions/` |
+| `transaction_api.py` | Transaction CRUD + financial summaries; `import/csv/` is a thin wrapper over `bank_import.service.import_file` (kept for older desktop builds) | `/api/transactions/` |
+| `bank_import_api.py` | Bank files: inspect, import, saved CSV formats (+ live preview), bank account rules, "handled" / "skip" for the desktop folder. Logic in `bank_import/`: `rows.py` (BankRow/BankFile), `camt.py` (camt.052/053, ZIP, safe XML), `mt940.py`, `csv_formats.py` (StarMoney CSV, reading by settings), `csv_guess.py` (guessing rules), `detect.py` (format + bank account), `keys.py` (duplicate keys, counting, two-pass matching), `service.py`, `accounts.py` (rules, handled, skip) | `/api/bank-files/` |
 | `settings_api.py` | Business settings, user management, branch management | `/api/settings/` |
 | `activity_logs_api.py` | Activity log retrieval (read-only) | `/api/activity-logs/` |
 | `dashboard_api.py` | Aggregated dashboard KPIs, monthly trends, financial breakdown | `/api/dashboard/` |
@@ -97,6 +98,7 @@ This is the **only Django app**. All models, APIs, and views live here.
 | `management/commands/setup_code_documents.py` | Fills in the first dealer's documents and buttons as data |
 | `documents/word_files.py`, `documents/regions.py` | Phase 4: hardened Word templates (ZIP entry/size limits, rejects external `.rels` & embeddings, `{{placeholders}}`, `{{wenn}}` paragraphs, LibreOffice to PDF) and buyer region rules (`DocumentCountryRegion`) |
 | `management/commands/compare_replacement_documents.py` | Side-by-side pictures of a built-in document and the document meant to replace it, plus multi-region & PDF/A checks for `brand_kit_invoice` (local only) |
+| frontend `components/settings/BankFilesSettingsCard.tsx` | Settings → Bank files: one line per bank account rule, saved CSV formats; in the desktop app also the folder, automatic import and the accounts found in the folder that are not set up yet (replaces `StarMoneySyncSettingsCard`) |
 | frontend `components/settings/documents/` | Brand-Kit card (`BrandKitCard.tsx`), Documents, Buttons, and Fields cards in business settings (managers): Brand-Kit styling & letterhead, upload, link boxes, legal-ownership attestation, preview, activate, Prompt-at-Print fields; `components/vehicles/ContractModal.tsx` renders the "Generate Documents" window with dynamic Prompt inputs |
 | `management/commands/check_code_documents.py` | Side-by-side check: old vs new PDFs, every page compared as a picture (local only) |
 
@@ -122,6 +124,7 @@ This is the **only Django app**. All models, APIs, and views live here.
 | `tests/test_api.py` | API endpoint tests | CRUD operations, response codes, data validation |
 | `tests/test_models.py` | Model logic tests | Auto-ID generation, computed properties, financial calculations |
 | `tests/test_security.py` | Security & RBAC tests | Multi-tenant isolation, permission checks, CSRF enforcement |
+| `tests/test_bank_import.py` | Bank files | StarMoney CSV unchanged, counting identical rows, loose matching, CAMT/MT940/ZIP, detection, CSV guessing, saved formats, rules, handled/skip, tenant isolation, 403 |
 
 ### Supporting Files
 
@@ -151,6 +154,7 @@ This is the **only Django app**. All models, APIs, and views live here.
 | `eslint.config.js` | ESLint rules |
 | `components.json` | shadcn/ui component configuration |
 | `index.html` | HTML entry point |
+| `src-tauri/` | Desktop app (Tauri, Rust): `src/lib.rs` holds the commands, e.g. the bank files folder (`scan_bank_files_dir`, `read_bank_file`, `save/load_bank_files_config`, `load_old_starmoney_sync_config`) |
 
 ### Source (`frontend/src/`)
 
@@ -261,7 +265,8 @@ This is the **only Django app**. All models, APIs, and views live here.
 | `TransactionTable.tsx` | Transaction list table |
 | `TransactionFilters.tsx` | Category, date, status filters |
 | `FinancialSummaryTable.tsx` | Gross/net/tax breakdown table |
-| `ImportTransactionsModal.tsx` | CSV import dialog |
+| `ImportTransactionsModal.tsx` | Bank file upload: inspect → format and bank account pre-selected → import; a new CSV format opens the teach screen |
+| `BankFormatDialog.tsx` | Teach screen for a new CSV format: column roles pre-filled from the guess, live preview, save |
 | `RelatedTransactionsTable.tsx` | Vehicle-linked transactions inline table |
 | `index.ts` | Barrel export |
 
@@ -295,6 +300,8 @@ This is the **only Django app**. All models, APIs, and views live here.
 | `useAuthPolling.ts` | Polls `AuthActionRequest` status during login | `useAuthPolling` |
 | `useDashboard.ts` | Dashboard API hook | `useDashboard` |
 | `useAccounting.ts` | Cash book hooks and export download | `useCashBook`, `useUpdateCashBookSettings`, `openAccountingExport` |
+| `useBankFiles.ts` | Bank files API (inspect, import, formats, rules, handled, skip) and error texts by code | `useInspectBankFile`, `useImportBankFile`, `useBankAccountRules`, `useBankFormats`, `bankFileErrorText` |
+| `useBankFileSync.ts` | Desktop bank files folder: scan every 3 s, import new files of switched-on accounts, first activation, unknown accounts, one-time move of the old StarMoney settings (was `useStarMoneySync`) | `useBankFileSync` |
 
 #### Lib / Utilities (`src/lib/`)
 
@@ -307,6 +314,8 @@ This is the **only Django app**. All models, APIs, and views live here.
 | `paginationPrefs.ts` | Shared utilities to persist and retrieve user pagination settings using cookies |
 | `vehicleFinancials.ts` | Financial calculation utilities (COGS, margin, ROI, break-even, netExpensesEarnings, taxLiability) |
 | `validations.ts` | Zod validation schemas for forms |
+| `bankFileMatching.ts` | Desktop bank files folder: local checks on file name + first 4 KB (kind, account, matching rule), account number matching, SHA-256 |
+| `desktop/platform.ts` | Tauri wrappers (`isTauri`, server URL, bank files folder commands, local database and media) |
 
 #### Types (`src/types/`)
 
@@ -316,6 +325,7 @@ This is the **only Django app**. All models, APIs, and views live here.
 | `transaction.ts` | `Transaction`, `TransactionFilters`, `TransactionFormData` interfaces |
 | `dashboard.ts` | `DashboardData`, `MonthlyDataPoint`, `TopVehicle` interfaces |
 | `accounting.ts` | `CashBook`, `CashDay`, `Period`, `ExportFormat` |
+| `bankFiles.ts` | `BankFileInspectResult`, `CsvSettings`, `CsvGuess`, `BankFileFormat`, `BankAccountRule`, … |
 
 #### Locales (`src/locales/`)
 

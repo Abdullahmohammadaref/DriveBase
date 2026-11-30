@@ -25,8 +25,8 @@ export class TransactionsPage {
     }
 
     async openImportModal() {
-        await this.page.locator('button:has-text("Import CSV"), button:has-text("CSV importieren")').first().click();
-        await expect(this.page.locator('text=/Import (CSV )?Transactions|Transaktionen importieren/i').first()).toBeVisible();
+        await this.page.locator('button:has-text("Import bank file"), button:has-text("Bankdatei importieren")').first().click();
+        await expect(this.page.locator('text=/Import (CSV )?Transactions|Transaktionen importieren|Buchungen importieren/i').first()).toBeVisible();
     }
 
     async uploadStarMoneyCsv(csvContent: string, filename: string = 'starmoney_export.csv') {

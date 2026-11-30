@@ -322,8 +322,8 @@ Write the sample files by hand from the standards (no real dealer data in the re
    local StarMoney config over, StarMoney wording removed.
 5. **Finish:** texts in four languages, docs, full checks, browser check, the owner's OK, commit when he says so.
 
-Rough size: phase 1 about a day, phase 2 three to four days, phase 3 about a week, phase 4 three to four days,
-phase 5 one to two days.
+Size: an agent can do all five phases in one working day, with the owner's OK between phases. Phase 3 (any CSV and
+the teaching screen) is the biggest; phase 1 is the smallest.
 
 ---
 

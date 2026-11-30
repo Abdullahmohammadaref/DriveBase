@@ -8,6 +8,8 @@ Updated 26 November 2026. **Done on this PC, not committed or live yet:** the wh
 
 **28 Nov, branch `hardening`** (from `document-templates`, not committed): saves at the same moment can no longer get the same number, plus SQLite timeout and WAL; tests (and the frontend lint) run on GitHub before every deploy; the mobile.de password is stored encrypted; strict PDF/A-3 for e-invoices ("Your yes needed" 9, approved); clean-up of the old Django pages and debug lines; frontend lint 325 → 0 problems.
 
+**28 Nov, branch `bank-file-import`** (from `hardening`, not committed): bank files from any bank are done: CAMT (XML/ZIP), MT940 and any CSV (taught once), bank account rules on the server, Settings → Bank files, the desktop bank files folder for all file types, no "StarMoney" in the app's texts. **"Your yes needed" 5 is settled** (your choice: keep both): identical rows without a bank ID are counted ("#2"), so both are kept and a re-import adds nothing; audit checks D4 and D5 now pass. Plan and walkthroughs: `.agents/artifacts/bank-file-import/`.
+
 Three lists:
 1. **Fix now**: you just say "go".
 2. **Decisions**: most are agreed; five need one word from you.
@@ -116,7 +118,7 @@ Notes:
 - Three project tests were changed because they expected the old delete behaviour (cascade purge of a car or a company with history). They now check that it is refused.
 
 ### Not done in this build
-- Files **without** the bank ID column: two identical rows on one day still become one row (as before). StarMoney files always have the ID, so this only matters for other exports.
+- ~~Files **without** the bank ID column: two identical rows on one day still become one row (as before). StarMoney files always have the ID, so this only matters for other exports.~~ **Done 28 Nov** on the branch `bank-file-import`: both rows are kept (counted).
 - Merging old spellings in the database (e.g. "Euro (€)" into "Euro (EUR)"): needs a backup and your OK at that moment. The filters already find rows linked to the choice whatever their text.
 - ~~Repairs in profit (decision 5).~~ **Built 27 Nov** on the branch `approved-items`: see "Your yes needed" 2.
 
@@ -142,7 +144,7 @@ Approved items are built on the branch `approved-items`, so they are **approved 
 | 2 | Repairs in profit | **Approved 27 Nov, built on the branch `approved-items` (not locked in yet).** Each expense/earning entry now has a tax rate (a required dropdown next to the amount; the amount is typed with VAT). Profit counts it without VAT: a part for 119 € at 19 % lowers profit by 100 €. Car page, vehicles list and dashboard use the same numbers. Old entries without a rate count as typed until someone picks a rate. A rate used by an entry keeps its percentage, like rates used by cars. New column: migration 0084 (applied to your local database) | G2 passes |
 | 3 | When a car gets its invoice number | **Decided 27 Nov, built on the branch `approved-items`.** A car gets its number as soon as it is created (before: on its second save) and keeps it. Numbers only go up: next = highest ever given out + 1. Gaps are not filled and a deleted car's number is not given out again (your pick: "just do the higher than the higher one"). Older cars without a number get one on their next save | H1 changed to this rule; passes |
 | 4 | Date on documents (decision 9) | **Decided 27 Nov, done.** Document dates stay as they are. "Lieferung/Abholung" is back to how it was before 25 Nov: only the outside-EU invoice with VAT prints the date, the other three show the label alone. Changed in the private PDF file (`vehicle_pdfs.py`), so it goes live through your private repo, not through the branch | A11 changed to this rule; passes |
-| 5 | Bank files without the bank ID column | **Still needs your yes** (not answered 27 Nov). Two identical payments on one day: keep both, or keep one (today). StarMoney files always have the ID | D4, D5 fail |
+| 5 | Bank files without the bank ID column | **Settled 28 Nov (keep both)**, built on the branch `bank-file-import`: identical rows are counted, the second gets "number 2"; re-imports add nothing | D4, D5 pass |
 | 6 | Swap the two outside-EU invoice texts | **Still needs your yes; not touched.** You think I misread the Miro notes (27 Nov). Nothing changed | – |
 | 7 | Transaction PDFs (private file) | **Approved 27 Nov, done** in the private file `transaction_pdfs.py` (goes live through your private repo). The PDF button for one transaction already existed; its "Netto-Betrag" and "Steuerbetrag" lines were missing because of a wrong rounding name in the code, now they show. The export PDF numbers rows with the transaction number (#1, #2 …) instead of the database id | E4, E5 pass |
 | 9 | Strict PDF/A-3 for e-invoices (added 27 Nov) | **Approved 28 Nov, built on the branch `hardening`.** Fonts built in (Liberation Sans, same letter widths as Helvetica; text moves at most 0.035 mm) and an sRGB colour profile. A full veraPDF check was not run. Earlier note: The e-invoice PDF is not fully strict PDF/A-3 because its fonts are not built into the file. The data inside (what counts legally) passes the official check. Making the PDF strict means building a font into the private invoice file, which changes how the invoice looks slightly, so it needs your OK first. Say yes or no | – |
